@@ -7,9 +7,13 @@ A Python library for extracting and parsing event booking data from HTML pages. 
 - **Event Parsing**: Extract event information from listing pages
 - **Booking Parsing**: Parse booking details by status (Confirmed, Pending, Cancelled, Waiting List)
 - **Child Data Extraction**: Comprehensive child attendee information parsing
+- **Async Performance**: Concurrent processing with configurable worker count
 - **Data Type Conversion**: Automatic conversion of dates and times to Python objects
-- **Error Handling**: Robust error handling for malformed HTML
+- **Error Handling**: Robust error handling with retry logic and exponential backoff
 - **Type Safety**: Full type annotations throughout the codebase
+- **Comprehensive Logging**: Debug logging throughout the parsing pipeline
+- **Dry-Run Mode**: Preview data with detailed statistics before export
+- **Single Event Processing**: Target specific events for testing and debugging
 
 ## Project Structure
 
@@ -18,16 +22,19 @@ requestry/
 ├── src/requestry/
 │   ├── __init__.py
 │   ├── models.py          # Data models (Event, Booking, Child)
-│   ├── parser.py          # HTML parsing logic
-│   ├── app.py             # Application entry point
-│   ├── config.py          # Configuration management
-│   ├── excel_exporter.py  # Excel export functionality
-│   ├── scraper.py         # Web scraping utilities
-│   ├── services.py        # Business logic services
+│   ├── parser.py          # HTML parsing logic with debug logging
+│   ├── app.py             # Application entry point with async support
+│   ├── config.py          # Configuration and credential validation
+│   ├── excel_exporter.py  # Excel export with enhanced dry-run mode
+│   ├── scraper.py         # Web scraping with sync/async support
+│   ├── services.py        # HTTP services with retry logic
+│   ├── datetime_parser.py # Date/time parsing utilities
 │   └── utils.py           # Utility functions
 ├── tests/
 │   ├── __init__.py
 │   └── test_parser.py     # Comprehensive test suite
+├── CLAUDE.md              # Development guidance for Claude Code
+├── TODO.md                # Feature tracking and improvements
 ├── pyproject.toml         # Project configuration
 └── README.md             # This file
 ```
@@ -57,20 +64,40 @@ source .venv/bin/activate  # On Unix/macOS
 The scraper can be run with various options:
 
 ```bash
-# Run scraper for all events
+# Run scraper for all events (async with 5 workers by default)
 uv run requestry
+
+# Run scraper with custom number of concurrent workers
+uv run requestry --workers 10
+
+# Run synchronous scraper (single worker)
+uv run requestry --workers 1
 
 # Run scraper for a specific event ID only
 uv run requestry --event-id 48139
 
-# Run with dry-run mode (show data summary instead of creating Excel file)
+# Run with dry-run mode (show detailed data summary instead of creating Excel file)
 uv run requestry --dry-run
 
 # Run with debug logging
 uv run requestry --log-level DEBUG
 
-# Combine options
-uv run requestry --event-id 48139 --dry-run --log-level DEBUG
+# Combine options for testing
+uv run requestry --event-id 48139 --dry-run --log-level DEBUG --workers 3
+```
+
+### Environment Setup
+
+Before running the scraper, set up your credentials:
+
+```bash
+# Set environment variables
+export REQUESTRY_USERNAME="your_username"
+export REQUESTRY_PASSWORD="your_password"
+
+# Or create a .env file
+echo "REQUESTRY_USERNAME=your_username" > .env
+echo "REQUESTRY_PASSWORD=your_password" >> .env
 ```
 
 ### Basic Event Parsing
@@ -118,9 +145,10 @@ class Event:
     date: str | None = None
     start_date: date | None = None
     end_date: date | None = None
-    start_time: time | None = None
-    end_time: time | None = None
+    start_time: str | None = None
+    end_time: str | None = None
     venue: str | None = None
+    location: str | None = None
     bookings: list[Booking] = field(default_factory=list)
 ```
 
@@ -176,6 +204,25 @@ uv run pytest tests/test_parser.py -v
 - **Error Handling**: Tests for malformed HTML and edge cases
 - **Data Type Conversion**: Tests for date/time parsing
 
+## Performance
+
+### Async Processing
+
+The scraper supports both synchronous and asynchronous processing:
+
+- **Concurrent Event Processing**: Multiple events processed simultaneously
+- **Concurrent Booking Processing**: All bookings within an event processed in parallel
+- **Configurable Workers**: Control concurrency with `--workers` parameter
+- **Semaphore Protection**: Prevents overwhelming the server
+- **Automatic Fallback**: Uses sync mode when `--workers=1`
+
+### Reliability Features
+
+- **Retry Logic**: Automatic retry with exponential backoff for network errors
+- **Credential Validation**: Pre-flight validation of environment variables
+- **Comprehensive Error Handling**: Graceful handling of parsing and network errors
+- **Debug Logging**: Detailed logging for troubleshooting extraction issues
+
 ## Development
 
 ### Code Style
@@ -185,6 +232,7 @@ The project follows Python best practices:
 - Comprehensive docstrings following PEP 257
 - Error handling with proper logging
 - Modular design with clear separation of concerns
+- Async/await patterns for concurrent processing
 
 ### Adding New Features
 
@@ -193,12 +241,34 @@ The project follows Python best practices:
 3. Implement functionality
 4. Ensure all tests pass
 5. Update documentation
+6. Commit changes with meaningful messages
+
+### Troubleshooting
+
+#### Common Issues
+
+1. **Login Failures**: Check `REQUESTRY_USERNAME` and `REQUESTRY_PASSWORD` environment variables
+2. **Parsing Errors**: Use `--log-level DEBUG` to see detailed extraction information
+3. **Performance Issues**: Adjust `--workers` parameter based on system capabilities
+4. **Data Validation**: Use `--dry-run` to preview data before export
+
+#### Debugging Tips
+
+- Use `--dry-run` with `--log-level DEBUG` for comprehensive troubleshooting
+- Single event testing: `--event-id` for focused debugging
+- Monitor network connectivity and server response times
+- Check memory usage with high worker counts
 
 ### Dependencies
 
 - **beautifulsoup4**: HTML parsing
 - **lxml**: XML/HTML parser backend
-- **loguru**: Logging
+- **httpx**: HTTP client for sync/async requests
+- **loguru**: Comprehensive logging
+- **tenacity**: Retry logic with exponential backoff
+- **pandas**: Data manipulation for Excel export
+- **openpyxl**: Excel file generation
+- **python-dotenv**: Environment variable management
 - **pytest**: Testing framework
 - **pytest-cov**: Coverage reporting
 
