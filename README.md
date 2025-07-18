@@ -14,6 +14,8 @@ A Python library for extracting and parsing event booking data from HTML pages. 
 - **Comprehensive Logging**: Debug logging throughout the parsing pipeline
 - **Dry-Run Mode**: Preview data with detailed statistics before export
 - **Single Event Processing**: Target specific events for testing and debugging
+- **Google Sheets Export**: Export directly to Google Sheets with automatic versioning
+- **Google Cloud Ready**: Optimized for deployment as cron jobs on Google Cloud Platform
 
 ## Project Structure
 
@@ -33,10 +35,11 @@ requestry/
 ├── tests/
 │   ├── __init__.py
 │   └── test_parser.py     # Comprehensive test suite
-├── CLAUDE.md              # Development guidance for Claude Code
-├── TODO.md                # Feature tracking and improvements
-├── pyproject.toml         # Project configuration
-└── README.md             # This file
+├── CLAUDE.md                      # Development guidance for Claude Code
+├── TODO.md                        # Feature tracking and improvements
+├── GOOGLE_CLOUD_DEPLOYMENT.md     # Google Cloud deployment guide
+├── pyproject.toml                 # Project configuration
+└── README.md                     # This file
 ```
 
 ## Installation
@@ -84,6 +87,9 @@ uv run requestry --log-level DEBUG
 
 # Combine options for testing
 uv run requestry --event-id 48139 --dry-run --log-level DEBUG --workers 3
+
+# Export to Google Sheets instead of Excel
+uv run requestry --google-sheets --sheets-title "My_Data"
 ```
 
 ### Environment Setup
@@ -91,13 +97,20 @@ uv run requestry --event-id 48139 --dry-run --log-level DEBUG --workers 3
 Before running the scraper, set up your credentials:
 
 ```bash
-# Set environment variables
+# Set environment variables for scraping
 export REQUESTRY_USERNAME="your_username"
 export REQUESTRY_PASSWORD="your_password"
+
+# For Google Sheets export (optional)
+export GOOGLE_SHEETS_CREDENTIALS_PATH="/path/to/service-account.json"
+export GOOGLE_DRIVE_FOLDER_ID="your_folder_id"
+export GOOGLE_SHEETS_TITLE="Requestry_Data"
 
 # Or create a .env file
 echo "REQUESTRY_USERNAME=your_username" > .env
 echo "REQUESTRY_PASSWORD=your_password" >> .env
+echo "GOOGLE_SHEETS_CREDENTIALS_PATH=/path/to/service-account.json" >> .env
+echo "GOOGLE_DRIVE_FOLDER_ID=your_folder_id" >> .env
 ```
 
 ### Basic Event Parsing
@@ -223,6 +236,13 @@ The scraper supports both synchronous and asynchronous processing:
 - **Comprehensive Error Handling**: Graceful handling of parsing and network errors
 - **Debug Logging**: Detailed logging for troubleshooting extraction issues
 
+### Google Sheets Integration
+
+- **Automatic Versioning**: Creates new versions of existing sheets with timestamps
+- **Service Account Authentication**: Secure authentication for automated access
+- **Folder Organization**: Organize sheets in specific Google Drive folders
+- **Cloud Environment Detection**: Automatically enables Google Sheets mode in Google Cloud
+
 ## Development
 
 ### Code Style
@@ -258,6 +278,30 @@ The project follows Python best practices:
 - Single event testing: `--event-id` for focused debugging
 - Monitor network connectivity and server response times
 - Check memory usage with high worker counts
+
+## Google Cloud Deployment
+
+For deploying to Google Cloud Platform as a cron job:
+
+```bash
+# Deploy to Cloud Run with scheduled execution
+gcloud run deploy requestry-scraper \
+    --image gcr.io/YOUR_PROJECT/requestry \
+    --set-env-vars="REQUESTRY_USERNAME=$USERNAME,REQUESTRY_PASSWORD=$PASSWORD"
+
+# Create scheduled job
+gcloud scheduler jobs create http requestry-daily \
+    --schedule="0 9 * * *" \
+    --uri="https://your-cloud-run-url"
+```
+
+See [GOOGLE_CLOUD_DEPLOYMENT.md](GOOGLE_CLOUD_DEPLOYMENT.md) for detailed deployment instructions, including:
+- Service account setup
+- Google Sheets API configuration
+- Cloud Run and Cloud Functions deployment
+- Cron job scheduling
+- Security best practices
+- Monitoring and troubleshooting
 
 ### Dependencies
 

@@ -33,3 +33,8 @@ LOG_LEVEL: Final[str] = "INFO"
 
 # Rate limiting settings
 REQUEST_DELAY_SECONDS: Final[int] = 2
+
+# Google Sheets settings
+GOOGLE_SHEETS_CREDENTIALS_PATH: Final[str] = os.getenv("GOOGLE_SHEETS_CREDENTIALS_PATH", "")
+GOOGLE_DRIVE_FOLDER_ID: Final[str] = os.getenv("GOOGLE_DRIVE_FOLDER_ID", "")
+GOOGLE_SHEETS_TITLE: Final[str] = os.getenv("GOOGLE_SHEETS_TITLE", "Requestry_Data")
