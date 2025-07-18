@@ -1,0 +1,28 @@
+from __future__ import annotations
+
+import os
+from typing import Final
+
+from dotenv import load_dotenv
+
+load_dotenv()
+
+# Scraper settings
+REQUESTRY_USERNAME: Final[str | None] = os.getenv("REQUESTRY_USERNAME")
+REQUESTRY_PASSWORD: Final[str | None] = os.getenv("REQUESTRY_PASSWORD")
+BASE_URL: Final[str] = "https://requestryadmin.barnsley.gov.uk"
+LOGIN_URL: Final[str] = f"{BASE_URL}/Identity/Account/Login"
+EVENTS_URL: Final[str] = f"{BASE_URL}/Event"
+EVENT_BOOKING_URL: Final[str] = f"{BASE_URL}/EventBooking/Index"
+BOOKING_DETAILS_URL: Final[str] = f"{BASE_URL}/EventBooking/View"
+
+# Excel export settings
+EXCEL_FILENAME_PREFIX: Final[str] = "requestry_bookings"
+EXCEL_FILE_EXTENSION: Final[str] = ".xlsx"
+
+# Logging settings
+LOG_FILE: Final[str] = "scraper.log"
+LOG_LEVEL: Final[str] = "INFO"
+
+# Rate limiting settings
+REQUEST_DELAY_SECONDS: Final[int] = 2
