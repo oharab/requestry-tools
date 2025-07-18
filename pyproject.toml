@@ -16,6 +16,7 @@ dependencies = [
     "pandas",
     "openpyxl",
     "loguru",
+    "tenacity",
     "pytest-cov>=6.2.1",
 ]
 

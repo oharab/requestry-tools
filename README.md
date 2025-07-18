@@ -52,6 +52,27 @@ source .venv/bin/activate  # On Unix/macOS
 
 ## Usage
 
+### Command Line Options
+
+The scraper can be run with various options:
+
+```bash
+# Run scraper for all events
+uv run requestry
+
+# Run scraper for a specific event ID only
+uv run requestry --event-id 48139
+
+# Run with dry-run mode (show data summary instead of creating Excel file)
+uv run requestry --dry-run
+
+# Run with debug logging
+uv run requestry --log-level DEBUG
+
+# Combine options
+uv run requestry --event-id 48139 --dry-run --log-level DEBUG
+```
+
 ### Basic Event Parsing
 
 ```python

@@ -7,9 +7,16 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
+def validate_config() -> None:
+    """Validate required configuration at startup."""
+    if not os.getenv("REQUESTRY_USERNAME"):
+        raise ValueError("REQUESTRY_USERNAME environment variable is required")
+    if not os.getenv("REQUESTRY_PASSWORD"):
+        raise ValueError("REQUESTRY_PASSWORD environment variable is required")
+
 # Scraper settings
-REQUESTRY_USERNAME: Final[str | None] = os.getenv("REQUESTRY_USERNAME")
-REQUESTRY_PASSWORD: Final[str | None] = os.getenv("REQUESTRY_PASSWORD")
+REQUESTRY_USERNAME: Final[str] = os.getenv("REQUESTRY_USERNAME", "")
+REQUESTRY_PASSWORD: Final[str] = os.getenv("REQUESTRY_PASSWORD", "")
 BASE_URL: Final[str] = "https://requestryadmin.barnsley.gov.uk"
 LOGIN_URL: Final[str] = f"{BASE_URL}/Identity/Account/Login"
 EVENTS_URL: Final[str] = f"{BASE_URL}/Event"

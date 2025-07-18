@@ -43,6 +43,18 @@ uv run pytest tests/test_parser.py -v
 
 # Run the application
 uv run requestry --help
+
+# Run scraper for all events
+uv run requestry
+
+# Run scraper for specific event ID (useful for testing)
+uv run requestry --event-id 48139
+
+# Run with dry-run mode (show data summary instead of creating Excel file)
+uv run requestry --dry-run
+
+# Run with debug logging
+uv run requestry --log-level DEBUG
 ```
 
 ## Key Technical Details
