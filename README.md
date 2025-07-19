@@ -89,7 +89,10 @@ uv run requestry --log-level DEBUG
 uv run requestry --event-id 48139 --dry-run --log-level DEBUG --workers 3
 
 # Export to Google Sheets instead of Excel
-uv run requestry --google-sheets --sheets-title "My_Data"
+uv run requestry --google-sheets --workers 6
+
+# Export specific event to Google Sheets
+uv run requestry --google-sheets --event-id 48144 --workers 6
 ```
 
 ### Environment Setup
@@ -105,12 +108,16 @@ export REQUESTRY_PASSWORD="your_password"
 export GOOGLE_SHEETS_CREDENTIALS_PATH="/path/to/service-account.json"
 export GOOGLE_DRIVE_FOLDER_ID="your_folder_id"
 export GOOGLE_SHEETS_TITLE="Requestry_Data"
+export GOOGLE_USER_IMPERSONATE="user@domain.com"
+export GOOGLE_CLOUD_PROJECT="your-project-id"
 
 # Or create a .env file
 echo "REQUESTRY_USERNAME=your_username" > .env
 echo "REQUESTRY_PASSWORD=your_password" >> .env
 echo "GOOGLE_SHEETS_CREDENTIALS_PATH=/path/to/service-account.json" >> .env
 echo "GOOGLE_DRIVE_FOLDER_ID=your_folder_id" >> .env
+echo "GOOGLE_USER_IMPERSONATE=user@domain.com" >> .env
+echo "GOOGLE_CLOUD_PROJECT=your-project-id" >> .env
 ```
 
 ### Basic Event Parsing
@@ -238,10 +245,13 @@ The scraper supports both synchronous and asynchronous processing:
 
 ### Google Sheets Integration
 
-- **Automatic Versioning**: Creates new versions of existing sheets with timestamps
-- **Service Account Authentication**: Secure authentication for automated access
-- **Folder Organization**: Organize sheets in specific Google Drive folders
+- **Version History**: Updates existing sheets to preserve Google Sheets' built-in version history
+- **Service Account Authentication**: Secure authentication with domain-wide delegation
+- **User Impersonation**: Files appear as created by the specified user
+- **Shared Drive Support**: Works with both personal drives and Google Shared Drives
+- **Phone Number Formatting**: Preserves phone numbers as strings to prevent scientific notation
 - **Cloud Environment Detection**: Automatically enables Google Sheets mode in Google Cloud
+- **Folder Organization**: Organize sheets in specific Google Drive folders
 
 ## Development
 
@@ -281,27 +291,79 @@ The project follows Python best practices:
 
 ## Google Cloud Deployment
 
-For deploying to Google Cloud Platform as a cron job:
+### Quick Deployment Guide
 
+#### 1. Prerequisites
+- Google Cloud CLI installed and authenticated
+- Google Cloud project with billing enabled
+- Required APIs enabled: Cloud Run, Cloud Build, Cloud Scheduler
+
+#### 2. Enable APIs
 ```bash
-# Deploy to Cloud Run with scheduled execution
-gcloud run deploy requestry-scraper \
-    --image gcr.io/YOUR_PROJECT/requestry \
-    --set-env-vars="REQUESTRY_USERNAME=$USERNAME,REQUESTRY_PASSWORD=$PASSWORD"
-
-# Create scheduled job
-gcloud scheduler jobs create http requestry-daily \
-    --schedule="0 9 * * *" \
-    --uri="https://your-cloud-run-url"
+gcloud services enable run.googleapis.com cloudbuild.googleapis.com cloudscheduler.googleapis.com
 ```
 
-See [GOOGLE_CLOUD_DEPLOYMENT.md](GOOGLE_CLOUD_DEPLOYMENT.md) for detailed deployment instructions, including:
-- Service account setup
-- Google Sheets API configuration
-- Cloud Run and Cloud Functions deployment
-- Cron job scheduling
-- Security best practices
-- Monitoring and troubleshooting
+#### 3. Build and Deploy
+```bash
+# Build Docker image
+gcloud builds submit --tag gcr.io/YOUR_PROJECT_ID/requestry
+
+# Deploy to Cloud Run
+gcloud run deploy requestry-scraper \
+    --image gcr.io/YOUR_PROJECT_ID/requestry \
+    --region europe-west2 \
+    --allow-unauthenticated \
+    --set-env-vars="REQUESTRY_URL=https://requestryadmin.barnsley.gov.uk/,REQUESTRY_USERNAME=your_username,REQUESTRY_PASSWORD=your_password,GOOGLE_SHEETS_CREDENTIALS_PATH=requestry-credentials.json,GOOGLE_DRIVE_FOLDER_ID=your_folder_id,GOOGLE_SHEETS_TITLE=Requestry_Data,GOOGLE_USER_IMPERSONATE=user@domain.com,GOOGLE_CLOUD_PROJECT=your_project_id"
+```
+
+#### 4. Schedule Automated Runs
+```bash
+# Morning run at 9:00 AM (UK time)
+gcloud scheduler jobs create http requestry-morning \
+    --schedule="0 9 * * *" \
+    --uri="https://your-service-url.run.app" \
+    --http-method=POST \
+    --time-zone="Europe/London" \
+    --description="Daily morning scrape at 9am" \
+    --location=europe-west2
+
+# Afternoon run at 4:00 PM (UK time)
+gcloud scheduler jobs create http requestry-afternoon \
+    --schedule="0 16 * * *" \
+    --uri="https://your-service-url.run.app" \
+    --http-method=POST \
+    --time-zone="Europe/London" \
+    --description="Daily afternoon scrape at 4pm" \
+    --location=europe-west2
+```
+
+#### 5. Verify Deployment
+```bash
+# Test manual trigger
+curl -X POST https://your-service-url.run.app
+
+# List scheduler jobs
+gcloud scheduler jobs list --location=europe-west2
+
+# View logs
+gcloud run services logs read requestry-scraper --region=europe-west2 --limit=20
+```
+
+### Production Features
+- **Automated Scheduling**: Runs twice daily at 9am and 4pm UK time
+- **Google Sheets Integration**: Automatic export with user impersonation
+- **Version History**: Preserves Google Sheets built-in version history
+- **Error Handling**: Comprehensive retry logic and error reporting
+- **Monitoring**: Cloud Run logs and Cloud Scheduler job status
+- **Security**: Service account authentication and domain-wide delegation
+
+See [CLAUDE.md](CLAUDE.md) for comprehensive deployment instructions, including:
+- Detailed step-by-step setup
+- Google Workspace domain-wide delegation configuration
+- Service account and IAM setup
+- Advanced scheduling options
+- Production considerations and monitoring
+- Troubleshooting common deployment issues
 
 ### Dependencies
 
@@ -312,6 +374,9 @@ See [GOOGLE_CLOUD_DEPLOYMENT.md](GOOGLE_CLOUD_DEPLOYMENT.md) for detailed deploy
 - **tenacity**: Retry logic with exponential backoff
 - **pandas**: Data manipulation for Excel export
 - **openpyxl**: Excel file generation
+- **gspread**: Google Sheets API client
+- **google-api-python-client**: Google Drive API for shared drive support
+- **google-auth**: OAuth2 authentication for Google services
 - **python-dotenv**: Environment variable management
 - **pytest**: Testing framework
 - **pytest-cov**: Coverage reporting

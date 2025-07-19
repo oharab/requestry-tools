@@ -16,7 +16,8 @@ def export_to_google_sheets(
     dry_run: bool = False, 
     spreadsheet_title: str = "Requestry_Data",
     credentials_path: str | None = None,
-    folder_id: str | None = None
+    folder_id: str | None = None,
+    user_impersonate: str | None = None
 ) -> str | None:
     """
     Exports the scraped event data to Google Sheets.
@@ -27,6 +28,7 @@ def export_to_google_sheets(
         spreadsheet_title: Base title for the Google Sheets document.
         credentials_path: Path to service account credentials JSON file.
         folder_id: Google Drive folder ID where the sheet should be created.
+        user_impersonate: Email of user to impersonate when creating files.
 
     Returns:
         The URL of the created Google Sheets document, or None if dry_run is True.
@@ -47,12 +49,17 @@ def export_to_google_sheets(
     # Get folder ID from environment if not provided
     if not folder_id:
         folder_id = os.getenv("GOOGLE_DRIVE_FOLDER_ID")
+    
+    # Get user impersonation from environment if not provided
+    if not user_impersonate:
+        user_impersonate = os.getenv("GOOGLE_USER_IMPERSONATE")
 
     try:
         # Initialize Google Sheets service
         sheets_service = GoogleSheetsService(
             credentials_path=credentials_path,
-            folder_id=folder_id
+            folder_id=folder_id,
+            user_impersonate=user_impersonate
         )
 
         # Create or update spreadsheet

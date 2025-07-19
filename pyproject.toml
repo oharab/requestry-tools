@@ -4,8 +4,8 @@ build-backend = "hatchling.build"
 
 [project]
 name = "requestry"
-version = "0.0.1"
-description = "A web scraper for the Requestry booking system."
+version = "1.0.0"
+description = "A web scraper for the Requestry booking system with Google Sheets integration and cloud deployment support."
 authors = [{ name = "B P", email = "b@p.com" }]
 requires-python = ">=3.13"
 dependencies = [

@@ -69,6 +69,12 @@ uv run requestry --dry-run
 # Run with debug logging
 uv run requestry --log-level DEBUG
 
+# Export to Google Sheets (requires Google Cloud setup)
+uv run requestry --google-sheets --workers 6
+
+# Export to Google Sheets for specific event
+uv run requestry --google-sheets --event-id 48144 --workers 6
+
 # Combine options for testing
 uv run requestry --event-id 48139 --dry-run --log-level DEBUG --workers 3
 ```
@@ -95,16 +101,22 @@ The parser relies on specific HTML structures:
 - Tests cover all parser functions, error handling, and edge cases
 
 ### Export Functionality
-- Excel export via `excel_exporter.py` using pandas and openpyxl
+- **Excel export** via `excel_exporter.py` using pandas and openpyxl
+- **Google Sheets export** via `google_sheets_exporter.py` and `google_sheets_service.py`
 - Enhanced dry-run mode with detailed statistics, event breakdowns, and sample data display
 - Null-safe sheet naming with fallback to Event_ID format
 - Comprehensive data validation to prevent export errors
+- **Phone number formatting**: Preserves phone numbers as strings (prefixed with apostrophe) to prevent conversion to scientific notation
+- **Version history**: Google Sheets updates preserve built-in version history instead of creating separate files
 
 ## Dependencies
 - **beautifulsoup4 + lxml**: HTML parsing
 - **loguru**: Comprehensive logging throughout the application
 - **httpx**: HTTP client for both sync and async web requests
 - **pandas + openpyxl**: Excel export functionality
+- **gspread**: Google Sheets API client
+- **google-api-python-client**: Google Drive API for shared drive support
+- **google-auth**: OAuth2 authentication for Google services
 - **tenacity**: Retry logic with exponential backoff
 - **python-dotenv**: Environment variable management
 - **pytest + pytest-cov**: Testing framework
@@ -128,15 +140,201 @@ The parser relies on specific HTML structures:
 
 ### Environment Variables
 ```bash
+# Required for scraping
+REQUESTRY_URL=https://requestryadmin.barnsley.gov.uk/
 REQUESTRY_USERNAME=your_username
 REQUESTRY_PASSWORD=your_password
+
+# Google Sheets export (optional)
+GOOGLE_SHEETS_CREDENTIALS_PATH=requestry-credentials.json
+GOOGLE_DRIVE_FOLDER_ID=your_drive_folder_id
+GOOGLE_SHEETS_TITLE=Requestry_Data
+GOOGLE_USER_IMPERSONATE=user@domain.com
+GOOGLE_CLOUD_PROJECT=your-project-id
 ```
 
 ### Command Line Options
 - `--workers N`: Number of concurrent workers (default: 5)
 - `--event-id ID`: Process only specific event ID
 - `--dry-run`: Display data summary instead of creating Excel file
+- `--google-sheets`: Export to Google Sheets instead of Excel
 - `--log-level LEVEL`: Set logging level (DEBUG, INFO, WARNING, ERROR, CRITICAL)
+
+## Google Sheets Integration
+
+### Setup Requirements
+1. **Google Cloud Project** with Sheets API and Drive API enabled
+2. **Service Account** with domain-wide delegation enabled
+3. **Google Workspace Admin** access to configure delegation
+4. **Service Account Key** downloaded as JSON file
+
+### Google Cloud Console Setup
+1. Create or select a Google Cloud project
+2. Enable APIs: Google Sheets API, Google Drive API
+3. Create a service account in "IAM & Admin" > "Service Accounts"
+4. Enable "Google Workspace Domain-wide Delegation" for the service account
+5. Download the service account JSON key file
+6. Note the Client ID for domain-wide delegation setup
+
+### Google Workspace Admin Setup
+1. Go to Google Admin Console > Security > API controls > Domain-wide delegation
+2. Add the service account Client ID with scopes:
+   - `https://www.googleapis.com/auth/spreadsheets`
+   - `https://www.googleapis.com/auth/drive`
+
+### Shared Drive Support
+- The service account supports both personal Google Drive and Google Shared Drives
+- Shared drive access requires the service account to be added as a member
+- User impersonation allows files to appear as created by the specified user
+
+### Google Sheets Features
+- **Version History**: Updates existing sheets to preserve Google Sheets' built-in version history
+- **Phone Number Formatting**: Automatically formats phone numbers as strings to prevent scientific notation
+- **Emergency Contact Preservation**: Maintains formatting for emergency contact phone numbers
+- **Concurrent Processing**: Supports multiple workers for faster data processing
+
+## Google Cloud Deployment and Scheduling
+
+### Cloud Run Deployment
+The application includes a web service wrapper (`web_service.py`) for Google Cloud Run deployment:
+- HTTP endpoints for triggering scraper runs
+- Automatic Google Sheets mode in cloud environment
+- Configurable via query parameters (workers, event_id, dry_run, log_level)
+- Environment variable configuration for credentials and settings
+
+### Deployment Steps
+
+#### 1. Prerequisites
+- Google Cloud CLI (`gcloud`) installed and authenticated
+- Docker installed (for local builds)
+- Google Cloud project with billing enabled
+- Required APIs enabled: Cloud Run, Cloud Build, Cloud Scheduler
+
+#### 2. Enable Required APIs
+```bash
+gcloud services enable run.googleapis.com
+gcloud services enable cloudbuild.googleapis.com
+gcloud services enable cloudscheduler.googleapis.com
+```
+
+#### 3. Build and Deploy
+```bash
+# Build Docker image using Cloud Build
+gcloud builds submit --tag gcr.io/YOUR_PROJECT_ID/requestry
+
+# Deploy to Cloud Run
+gcloud run deploy requestry-scraper \
+    --image gcr.io/YOUR_PROJECT_ID/requestry \
+    --region europe-west2 \
+    --allow-unauthenticated \
+    --set-env-vars="REQUESTRY_URL=https://requestryadmin.barnsley.gov.uk/,REQUESTRY_USERNAME=your_username,REQUESTRY_PASSWORD=your_password,GOOGLE_SHEETS_CREDENTIALS_PATH=requestry-credentials.json,GOOGLE_DRIVE_FOLDER_ID=your_folder_id,GOOGLE_SHEETS_TITLE=Requestry_Data,GOOGLE_USER_IMPERSONATE=user@domain.com,GOOGLE_CLOUD_PROJECT=your_project_id"
+```
+
+#### 4. Test Deployment
+```bash
+# Get the service URL from deployment output, then trigger manually
+curl -X POST https://your-service-url.run.app
+```
+
+### Automated Scheduling with Cloud Scheduler
+
+#### Create Daily Schedule Jobs
+```bash
+# Morning run at 9:00 AM (UK time)
+gcloud scheduler jobs create http requestry-morning \
+    --schedule="0 9 * * *" \
+    --uri="https://your-service-url.run.app" \
+    --http-method=POST \
+    --time-zone="Europe/London" \
+    --description="Daily morning scrape at 9am" \
+    --location=europe-west2
+
+# Afternoon run at 4:00 PM (UK time)
+gcloud scheduler jobs create http requestry-afternoon \
+    --schedule="0 16 * * *" \
+    --uri="https://your-service-url.run.app" \
+    --http-method=POST \
+    --time-zone="Europe/London" \
+    --description="Daily afternoon scrape at 4pm" \
+    --location=europe-west2
+```
+
+#### Verify Scheduler Jobs
+```bash
+# List all scheduler jobs
+gcloud scheduler jobs list --location=europe-west2
+
+# Test a job manually
+gcloud scheduler jobs run requestry-morning --location=europe-west2
+```
+
+### Deployment Configuration
+
+#### Environment Variables for Cloud Run
+- `REQUESTRY_URL`: Target scraping URL
+- `REQUESTRY_USERNAME`: Login username
+- `REQUESTRY_PASSWORD`: Login password
+- `GOOGLE_SHEETS_CREDENTIALS_PATH`: Path to service account JSON (should be in container)
+- `GOOGLE_DRIVE_FOLDER_ID`: Target Google Drive folder ID
+- `GOOGLE_SHEETS_TITLE`: Base title for spreadsheets
+- `GOOGLE_USER_IMPERSONATE`: Email for user impersonation
+- `GOOGLE_CLOUD_PROJECT`: Google Cloud project ID
+
+#### Service Account for Cloud Run
+The service account needs the following roles:
+- Cloud Run Admin (for deployment)
+- Service Account User (for running as service account)
+- Storage Admin (for accessing credentials file)
+
+#### Scheduler Job Configuration
+- **Schedule Format**: Cron format (minute hour day month weekday)
+- **Timezone**: Europe/London (adjusts for GMT/BST automatically)
+- **Retry Policy**: Exponential backoff with max 5 retries
+- **Timeout**: 180 seconds (3 minutes) - can be increased if needed
+
+### Production Considerations
+
+#### Security Best Practices
+1. Store credentials securely using Google Secret Manager
+2. Use least-privilege IAM roles
+3. Enable Cloud Run security features (CPU allocation, concurrency limits)
+4. Monitor service logs and set up alerting
+
+#### Performance Optimization
+1. Adjust Cloud Run memory and CPU allocation based on usage
+2. Configure appropriate concurrency settings
+3. Monitor cold start times and consider minimum instances
+4. Use regional deployment for better performance
+
+#### Cost Management
+1. Set memory allocation to minimum required (typically 512MB-1GB)
+2. Use request-based pricing for infrequent runs
+3. Monitor billing and set budget alerts
+4. Consider using Cloud Functions for lighter workloads
+
+### Monitoring and Troubleshooting
+
+#### View Logs
+```bash
+# View recent logs
+gcloud run services logs read requestry-scraper --region=europe-west2 --limit=50
+
+# View scheduler job logs
+gcloud scheduler jobs logs read requestry-morning --location=europe-west2 --limit=10
+```
+
+#### Common Deployment Issues
+1. **Permission denied**: Check IAM roles and API enablement
+2. **Memory exceeded**: Increase Cloud Run memory allocation
+3. **Timeout errors**: Increase Cloud Run timeout or reduce worker count
+4. **Authentication failures**: Verify environment variables and service account setup
+5. **Scheduler not triggering**: Check timezone, cron format, and job status
+
+#### Health Monitoring
+- Set up Cloud Monitoring alerts for failed runs
+- Monitor Google Sheets quota usage
+- Track Cloud Run error rates and latency
+- Set up Slack/email notifications for scheduler failures
 
 ## Troubleshooting
 
@@ -145,9 +343,13 @@ REQUESTRY_PASSWORD=your_password
 2. **Parsing errors**: Use --log-level DEBUG to see detailed extraction information
 3. **Performance issues**: Adjust --workers parameter based on system capabilities
 4. **Data validation**: Use --dry-run to preview data before export
+5. **Google Sheets authentication**: Verify service account JSON file and domain-wide delegation setup
+6. **Drive quota errors**: Check Google Drive storage quota or service account permissions
+7. **Shared drive access**: Ensure service account is added to shared drive with appropriate permissions
 
 ### Debugging Tips
 - Use --dry-run with --log-level DEBUG for comprehensive troubleshooting
 - Single event testing: --event-id for focused debugging
 - Check network connectivity and server response times
 - Monitor memory usage with high worker counts
+- For Google Sheets issues, verify service account email and permissions
