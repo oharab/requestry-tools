@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import date, datetime, time
+from datetime import datetime
 from typing import Any, Generator
 
 from bs4 import BeautifulSoup, Tag
@@ -64,8 +64,6 @@ def parse_events(soup: BeautifulSoup) -> Generator[Event, Any, None]:
         
         # Extract date and time from format "Monday, 28 July 2025\n09:30 to 13:30"
         date_part = ""
-        start_time = ""
-        end_time = ""
         
         # Split by newline to separate date and time
         if "\n" in date_str:
@@ -83,16 +81,16 @@ def parse_events(soup: BeautifulSoup) -> Generator[Event, Any, None]:
         logger.debug(f"Parsed date: '{formatted_date}'")
         
         # Parse the time part "09:30 to 13:30"
-        start_time_obj, end_time_obj = DateTimeParser.parse_time_range(time_part)
-        start_time = start_time_obj.strftime("%H:%M") if start_time_obj else ""
-        end_time = end_time_obj.strftime("%H:%M") if end_time_obj else ""
-        logger.debug(f"Parsed times - start: '{start_time}', end: '{end_time}'")
+        start_time, end_time = DateTimeParser.parse_time_range(time_part)
+        start_time_str = start_time.strftime("%H:%M") if start_time else ""
+        end_time_str = end_time.strftime("%H:%M") if end_time else ""
+        logger.debug(f"Parsed times - start: '{start_time_str}', end: '{end_time_str}'")
 
         bookings_link = cells[-1].find("a", href=lambda href: href and "EventBooking/Index" in href)
         if bookings_link and isinstance(bookings_link, Tag) and "href" in bookings_link.attrs:
             event_id = int(bookings_link["href"].split("/")[-1])
             logger.debug(f"Found event ID: {event_id}")
-            logger.debug(f"Creating Event object: ID={event_id}, name='{name}', date='{formatted_date}', start='{start_time}', end='{end_time}'")
+            logger.debug(f"Creating Event object: ID={event_id}, name='{name}', date='{formatted_date}', start='{start_time_str}', end='{end_time_str}'")
             yield Event(event_id=event_id, name=name, date=formatted_date, start_time=start_time, end_time=end_time)
         else:
             logger.debug(f"No bookings link found in row {row_index + 1} - skipping event")
@@ -151,7 +149,8 @@ def parse_event_details(soup: BeautifulSoup, event: Event) -> None:
         # Try next sibling first
         location = ""
         if location_header.next_sibling:
-            location = location_header.next_sibling.strip()
+            sibling_text = str(location_header.next_sibling)
+            location = sibling_text.strip()
         
         # If next sibling is empty, try parent text method
         if not location:

@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import os
 import time
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
@@ -13,6 +12,7 @@ from googleapiclient.errors import HttpError
 from loguru import logger
 
 if TYPE_CHECKING:
+    import pandas as pd
     from .models import Event
 
 
@@ -357,7 +357,7 @@ class GoogleSheetsService:
         ]
         
         # Add dynamic columns for attendee data
-        all_attendee_keys = set()
+        all_attendee_keys: set[str] = set()
         for booking in event.bookings:
             for child in booking.children:
                 all_attendee_keys.update(child.attendee_data.keys())
@@ -457,7 +457,7 @@ class GoogleSheetsService:
         """
         try:
             spreadsheet = self.client.open_by_key(spreadsheet_id)
-            all_records = []
+            all_records: list[dict[str, Any]] = []
             
             # Combine data from all worksheets except the Changes sheet
             for worksheet in spreadsheet.worksheets():

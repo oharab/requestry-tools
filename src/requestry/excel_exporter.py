@@ -115,7 +115,7 @@ def _display_data_summary(events: list[Event]) -> None:
     total_bookings = sum(len(event.bookings) for event in events)
     total_children = sum(len(booking.children) for event in events for booking in event.bookings)
     
-    print(f"📈 OVERALL STATISTICS:")
+    print("📈 OVERALL STATISTICS:")
     print(f"   • Total Events: {total_events}")
     print(f"   • Total Bookings: {total_bookings}")
     print(f"   • Total Children: {total_children}")
@@ -123,7 +123,7 @@ def _display_data_summary(events: list[Event]) -> None:
     if total_bookings > 0:
         print(f"   • Average Children per Booking: {total_children / total_bookings:.1f}")
     
-    print(f"\n📋 EVENTS BREAKDOWN:")
+    print("\n📋 EVENTS BREAKDOWN:")
     for i, event in enumerate(events, 1):
         event_bookings = len(event.bookings)
         event_children = sum(len(booking.children) for booking in event.bookings)
@@ -140,7 +140,7 @@ def _display_data_summary(events: list[Event]) -> None:
         
         # Show booking status breakdown
         if event.bookings:
-            status_counts = {}
+            status_counts: dict[str, int] = {}
             for booking in event.bookings:
                 status = booking.booking_status or "Unknown"
                 status_counts[status] = status_counts.get(status, 0) + 1
@@ -207,7 +207,7 @@ def _display_sample_data(event: Event) -> None:
     print(f"📋 Column count: {len(records[0])}")
     
     # Show column headers
-    print(f"\n📝 COLUMN HEADERS:")
+    print("\n📝 COLUMN HEADERS:")
     headers = list(records[0].keys())
     for i, header in enumerate(headers, 1):
         print(f"   {i:2d}. {header}")
@@ -228,7 +228,7 @@ def _display_sample_data(event: Event) -> None:
     if len(records) > sample_count:
         print(f"\n   ... and {len(records) - sample_count} more rows")
     
-    print(f"\n📊 UNIQUE VALUES SUMMARY:")
+    print("\n📊 UNIQUE VALUES SUMMARY:")
     unique_bookings = len(set(record["Booking_ID"] for record in records))
     unique_customers = len(set(record["Customer_Name"] for record in records if record["Customer_Name"]))
     unique_children = len(set(record["Child_Name"] for record in records if record["Child_Name"]))
@@ -332,17 +332,17 @@ def _display_diff_summary(events: list[Event]) -> None:
         
         if changes:
             # Count changes by type
-            change_counts = {}
+            change_counts: dict[str, int] = {}
             for change in changes:
                 change_type = change.change_type.value
                 change_counts[change_type] = change_counts.get(change_type, 0) + 1
             
-            print(f"\n📈 CHANGE BREAKDOWN:")
+            print("\n📈 CHANGE BREAKDOWN:")
             for change_type, count in change_counts.items():
                 print(f"   • {change_type}: {count} records")
             
             # Show some example changes
-            print(f"\n📋 SAMPLE CHANGES (first 5):")
+            print("\n📋 SAMPLE CHANGES (first 5):")
             for i, change in enumerate(changes[:5], 1):
                 print(f"   {i}. {change.change_type.value}: {change.record_key}")
                 if change.field_changes:

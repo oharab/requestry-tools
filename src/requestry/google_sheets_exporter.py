@@ -9,6 +9,7 @@ from .diff_tracker import DataDiffTracker
 from .google_sheets_service import GoogleSheetsService
 
 if TYPE_CHECKING:
+    import pandas as pd
     from .models import Event
 
 
@@ -122,7 +123,7 @@ def _display_data_summary(events: list[Event]) -> None:
     total_bookings = sum(len(event.bookings) for event in events)
     total_children = sum(len(booking.children) for event in events for booking in event.bookings)
     
-    print(f"📈 OVERALL STATISTICS:")
+    print("📈 OVERALL STATISTICS:")
     print(f"   • Total Events: {total_events}")
     print(f"   • Total Bookings: {total_bookings}")
     print(f"   • Total Children: {total_children}")
@@ -130,12 +131,12 @@ def _display_data_summary(events: list[Event]) -> None:
     if total_bookings > 0:
         print(f"   • Average Children per Booking: {total_children / total_bookings:.1f}")
     
-    print(f"\n🗄️ GOOGLE SHEETS STRUCTURE:")
-    print(f"   • Each event will be exported as a separate worksheet")
-    print(f"   • Worksheet names will be based on event dates")
-    print(f"   • A new version will be created with timestamp suffix")
+    print("\n🗄️ GOOGLE SHEETS STRUCTURE:")
+    print("   • Each event will be exported as a separate worksheet")
+    print("   • Worksheet names will be based on event dates")
+    print("   • A new version will be created with timestamp suffix")
     
-    print(f"\n📋 EVENTS BREAKDOWN:")
+    print("\n📋 EVENTS BREAKDOWN:")
     for i, event in enumerate(events, 1):
         event_bookings = len(event.bookings)
         event_children = sum(len(booking.children) for booking in event.bookings)
@@ -152,7 +153,7 @@ def _display_data_summary(events: list[Event]) -> None:
         
         # Show booking status breakdown
         if event.bookings:
-            status_counts = {}
+            status_counts: dict[str, int] = {}
             for booking in event.bookings:
                 status = booking.booking_status or "Unknown"
                 status_counts[status] = status_counts.get(status, 0) + 1
@@ -169,7 +170,7 @@ def _display_data_summary(events: list[Event]) -> None:
         
         print()  # Empty line between events
     
-    print(f"\n🔑 AUTHENTICATION:")
+    print("\n🔑 AUTHENTICATION:")
     credentials_path = os.getenv("GOOGLE_SHEETS_CREDENTIALS_PATH")
     if credentials_path:
         print(f"   • Credentials Path: {credentials_path}")
@@ -219,7 +220,7 @@ def validate_google_sheets_config() -> None:
     logger.info("Google Sheets configuration validated successfully")
 
 
-def get_google_sheets_config_info() -> dict[str, str | None]:
+def get_google_sheets_config_info() -> dict[str, str | bool | None]:
     """
     Get current Google Sheets configuration information.
     
@@ -370,12 +371,12 @@ def _display_google_sheets_diff_summary(
             # Count changes by type
             change_counts = changes_df['Change Type'].value_counts().to_dict()
             
-            print(f"\n📈 CHANGE BREAKDOWN:")
+            print("\n📈 CHANGE BREAKDOWN:")
             for change_type, count in change_counts.items():
                 print(f"   • {change_type}: {count} records")
             
             # Show sample changes
-            print(f"\n📋 SAMPLE CHANGES (first 5):")
+            print("\n📋 SAMPLE CHANGES (first 5):")
             sample_changes = changes_df.head(5)
             for i, (_, change) in enumerate(sample_changes.iterrows(), 1):
                 record_info = f"Event:{change['Event ID']}/Booking:{change['Booking ID']}"
@@ -389,7 +390,7 @@ def _display_google_sheets_diff_summary(
             if len(changes_df) > 5:
                 print(f"   ... and {len(changes_df) - 5} more changes")
             
-            print(f"\n📄 Changes would be added to 'Changes' worksheet")
+            print("\n📄 Changes would be added to 'Changes' worksheet")
                 
         else:
             print("✅ No changes detected - data is identical to previous Google Sheets")

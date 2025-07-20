@@ -1,14 +1,13 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import date, datetime, time
-from typing import Any
+from datetime import date as Date, datetime, time as Time
 
 @dataclass
 class Child:
     """Represents a child's data extracted from a booking."""
     name: str | None = None
-    date_of_birth: date | None = None
+    date_of_birth: Date | None = None
     gender: str | None = None
     medical_conditions: str | None = None
     special_requirements: str | None = None
@@ -36,9 +35,9 @@ class Event:
     name: str | None = None
     date: str | None = None
     location: str | None = None
-    start_date: date | None = None
-    end_date: date | None = None
-    start_time: time | None = None
-    end_time: time | None = None
+    start_date: Date | None = None
+    end_date: Date | None = None
+    start_time: Time | None = None
+    end_time: Time | None = None
     venue: str | None = None
     bookings: list[Booking] = field(default_factory=list)

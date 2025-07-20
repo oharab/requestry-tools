@@ -6,8 +6,6 @@ import sys
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from urllib.parse import urlparse, parse_qs
 import json
-import threading
-import time
 from loguru import logger
 
 from .app import main as requestry_main

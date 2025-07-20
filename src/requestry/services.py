@@ -60,7 +60,6 @@ class ScraperService:
         stop=tenacity.stop_after_attempt(3),
         wait=tenacity.wait_exponential(multiplier=1, min=4, max=10),
         retry=tenacity.retry_if_exception_type((httpx.HTTPStatusError, httpx.ConnectError, httpx.TimeoutException)),
-        before_sleep=tenacity.before_sleep_log(logger, "WARNING"),
     )
     def login(self) -> None:
         """Logs into the Requestry system."""
@@ -87,7 +86,6 @@ class ScraperService:
         stop=tenacity.stop_after_attempt(3),
         wait=tenacity.wait_exponential(multiplier=1, min=4, max=10),
         retry=tenacity.retry_if_exception_type((httpx.HTTPStatusError, httpx.ConnectError, httpx.TimeoutException)),
-        before_sleep=tenacity.before_sleep_log(logger, "WARNING"),
     )
     def get_page(self, url: str, params: dict[str, Any] | None = None) -> BeautifulSoup:
         """
@@ -156,7 +154,6 @@ class AsyncScraperService:
         stop=tenacity.stop_after_attempt(3),
         wait=tenacity.wait_exponential(multiplier=1, min=4, max=10),
         retry=tenacity.retry_if_exception_type((httpx.HTTPStatusError, httpx.ConnectError, httpx.TimeoutException)),
-        before_sleep=tenacity.before_sleep_log(logger, "WARNING"),
     )
     async def login(self) -> None:
         """Logs into the Requestry system."""
@@ -183,7 +180,6 @@ class AsyncScraperService:
         stop=tenacity.stop_after_attempt(3),
         wait=tenacity.wait_exponential(multiplier=1, min=4, max=10),
         retry=tenacity.retry_if_exception_type((httpx.HTTPStatusError, httpx.ConnectError, httpx.TimeoutException)),
-        before_sleep=tenacity.before_sleep_log(logger, "WARNING"),
     )
     async def get_page(self, url: str, params: dict[str, Any] | None = None) -> BeautifulSoup:
         """

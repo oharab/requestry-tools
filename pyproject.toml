@@ -34,6 +34,36 @@ test = [
     "pytest-mock",
     "git-filter-repo",
 ]
+dev = [
+    "ruff",
+    "mypy",
+    "pandas-stubs",
+    "types-requests",
+    "types-beautifulsoup4",
+]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/requestry"]
+
+[tool.mypy]
+python_version = "3.13"
+strict = false
+warn_return_any = false
+warn_unused_configs = true
+ignore_missing_imports = true
+check_untyped_defs = true
+disable_error_code = [
+    "union-attr",
+    "attr-defined",
+    "arg-type",
+]
+
+[[tool.mypy.overrides]]
+module = [
+    "googleapiclient.*",
+    "google.oauth2.*",
+    "gspread.*",
+    "tenacity.*",
+]
+ignore_missing_imports = true
+ignore_errors = true

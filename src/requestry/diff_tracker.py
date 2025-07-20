@@ -7,12 +7,11 @@ differences between successive data extracts, following ETL best practices.
 
 from __future__ import annotations
 
-import hashlib
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import Enum
 from pathlib import Path
-from typing import Any, Dict, List, Set, Tuple
+from typing import Any, Dict, List, Tuple
 
 import pandas as pd
 from loguru import logger
@@ -174,7 +173,7 @@ class DataDiffTracker:
         
         return records
     
-    def _normalize_dataframe_to_records(self, df: pd.DataFrame) -> Dict[RecordKey, Dict[str, Any]]:
+    def _normalize_dataframe_to_records(self, df: pd.DataFrame) -> Dict[RecordKey, Dict[Any, Any]]:
         """
         Convert DataFrame back to normalized record format.
         
@@ -195,12 +194,13 @@ class DataDiffTracker:
             key = RecordKey(event_id, booking_id, child_name)
             
             # Convert row to dict, handling NaN values
-            record = {}
+            record: dict[str, Any] = {}
             for col, value in row.items():
+                col_str = str(col)  # Ensure column name is string
                 if pd.isna(value):
-                    record[col] = None
+                    record[col_str] = None
                 else:
-                    record[col] = value
+                    record[col_str] = value
             
             records[key] = record
         
@@ -259,9 +259,9 @@ class DataDiffTracker:
         # Get all fields from both records
         all_fields = set(current_record.keys()) | set(previous_record.keys())
         
-        for field in all_fields:
-            current_value = current_record.get(field)
-            previous_value = previous_record.get(field)
+        for field_name in all_fields:
+            current_value = current_record.get(field_name)
+            previous_value = previous_record.get(field_name)
             
             # Normalize values for comparison
             current_normalized = self._normalize_value(current_value)
@@ -269,7 +269,7 @@ class DataDiffTracker:
             
             if current_normalized != previous_normalized:
                 if self.enable_field_level_tracking:
-                    field_changes[field] = (previous_value, current_value)
+                    field_changes[field_name] = (previous_value, current_value)
         
         if field_changes:
             change_record = ChangeRecord(key, ChangeType.UPDATE, timestamp)
