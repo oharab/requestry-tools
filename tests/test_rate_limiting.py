@@ -8,7 +8,6 @@ import time
 from unittest.mock import MagicMock, patch
 
 import gspread
-import pytest
 
 from requestry.google_sheets_service import (
     GoogleSheetsService,
@@ -135,7 +134,7 @@ class TestGoogleSheetsServiceRateLimiting:
             # Test small dataset (should use regular update)
             small_rows = [['header1', 'header2']] + [['data1', 'data2'] for _ in range(10)]
             
-            with patch.object(service, '_rate_limited_update_worksheet') as mock_update:
+            with patch.object(service, '_rate_limited_update_worksheet'):
                 with patch.object(service, '_batch_update_worksheet') as mock_batch:
                     service._rate_limited_update_worksheet(mock_worksheet, small_rows)
                     

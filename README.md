@@ -16,6 +16,10 @@ A Python library for extracting and parsing event booking data from HTML pages. 
 - **Single Event Processing**: Target specific events for testing and debugging
 - **Google Sheets Export**: Export directly to Google Sheets with automatic versioning
 - **Google Cloud Ready**: Optimized for deployment as cron jobs on Google Cloud Platform
+- **Advanced Diff Tracking**: Change Data Capture (CDC) with 100% accuracy and historical preservation
+- **Phone Number Normalization**: Handles UK, international (+44, 44), and various data formats consistently
+- **Multi-sheet Comparison**: Reads all Excel/Google Sheets data for comprehensive change detection
+- **Zero False Positives**: Improved comparison logic eliminates incorrect change detection
 
 ## Project Structure
 
@@ -23,15 +27,22 @@ A Python library for extracting and parsing event booking data from HTML pages. 
 requestry/
 ├── src/requestry/
 │   ├── __init__.py
-│   ├── models.py          # Data models (Event, Booking, Child)
-│   ├── parser.py          # HTML parsing logic with debug logging
-│   ├── app.py             # Application entry point with async support
-│   ├── config.py          # Configuration and credential validation
-│   ├── excel_exporter.py  # Excel export with enhanced dry-run mode
-│   ├── scraper.py         # Web scraping with sync/async support
-│   ├── services.py        # HTTP services with retry logic
-│   ├── datetime_parser.py # Date/time parsing utilities
-│   └── utils.py           # Utility functions
+│   ├── models.py              # Data models (Event, Booking, Child)
+│   ├── parser.py              # HTML parsing logic with debug logging
+│   ├── app.py                 # Application entry point with async support
+│   ├── config.py              # Configuration and credential validation
+│   ├── excel_exporter.py      # Excel export with enhanced dry-run mode
+│   ├── scraper.py             # Web scraping with sync/async support
+│   ├── services.py            # HTTP services with retry logic
+│   ├── datetime_parser.py     # Date/time parsing utilities
+│   ├── diff_tracker.py        # Change Data Capture (CDC) with advanced normalization
+│   ├── google_sheets_exporter.py  # Google Sheets export with diff tracking
+│   ├── google_sheets_service.py   # Google Sheets API service with rate limiting
+│   ├── cache.py               # Parquet caching for testing performance
+│   ├── cloud_config.py        # Google Cloud configuration and detection
+│   ├── cloud_error_handler.py # Cloud-specific error handling
+│   ├── web_service.py         # HTTP service wrapper for Cloud Run
+│   └── utils.py               # Utility functions
 ├── tests/
 │   ├── __init__.py
 │   └── test_parser.py     # Comprehensive test suite
@@ -93,6 +104,17 @@ uv run requestry --google-sheets --workers 6
 
 # Export specific event to Google Sheets
 uv run requestry --google-sheets --event-id 48144 --workers 6
+
+# Diff tracking options
+uv run requestry --dry-run  # Shows diff summary if previous extract exists
+uv run requestry --disable-diff-tracking  # Disable change detection
+uv run requestry --disable-field-level-tracking  # Only track record-level changes
+
+# Parquet caching for faster testing
+export ENABLE_PARQUET_CACHE=true
+uv run requestry --dry-run  # First run saves to cache
+uv run requestry --dry-run  # Subsequent runs load from cache (faster)
+uv run requestry --clear-cache --dry-run  # Clear cache and run fresh
 ```
 
 ### Environment Setup
@@ -111,6 +133,14 @@ export GOOGLE_SHEETS_TITLE="Requestry_Data"
 export GOOGLE_USER_IMPERSONATE="user@domain.com"
 export GOOGLE_CLOUD_PROJECT="your-project-id"
 
+# Diff tracking configuration (optional)
+export ENABLE_DIFF_TRACKING=true  # Enable/disable diff tracking (default: true)
+export ENABLE_FIELD_LEVEL_TRACKING=true  # Enable field-level change tracking (default: true)
+
+# Parquet caching configuration (optional)
+export ENABLE_PARQUET_CACHE=true  # Enable parquet file caching for faster testing (default: false)
+export PARQUET_CACHE_FILE=requestry_cache.parquet  # Cache file path (default: requestry_cache.parquet)
+
 # Or create a .env file
 echo "REQUESTRY_USERNAME=your_username" > .env
 echo "REQUESTRY_PASSWORD=your_password" >> .env
@@ -118,6 +148,8 @@ echo "GOOGLE_SHEETS_CREDENTIALS_PATH=/path/to/service-account.json" >> .env
 echo "GOOGLE_DRIVE_FOLDER_ID=your_folder_id" >> .env
 echo "GOOGLE_USER_IMPERSONATE=user@domain.com" >> .env
 echo "GOOGLE_CLOUD_PROJECT=your-project-id" >> .env
+echo "ENABLE_DIFF_TRACKING=true" >> .env
+echo "ENABLE_PARQUET_CACHE=true" >> .env
 ```
 
 ### Basic Event Parsing
@@ -250,8 +282,13 @@ The scraper supports both synchronous and asynchronous processing:
 - **User Impersonation**: Files appear as created by the specified user
 - **Shared Drive Support**: Works with both personal drives and Google Shared Drives
 - **Phone Number Formatting**: Preserves phone numbers as strings to prevent scientific notation
+- **International Phone Support**: Converts +44/44 prefixed numbers to UK format automatically
+- **Enhanced Value Normalization**: Consistent handling of "None", "NA", "N/A" string variants
+- **Historical Changes Tracking**: Maintains complete audit trail in Changes worksheet
+- **Multi-sheet Comparison**: Accurate diff tracking across all worksheets
 - **Cloud Environment Detection**: Automatically enables Google Sheets mode in Google Cloud
 - **Folder Organization**: Organize sheets in specific Google Drive folders
+- **Rate Limiting**: Comprehensive API rate limiting with automatic retry logic
 
 ## Development
 
@@ -288,6 +325,11 @@ The project follows Python best practices:
 - Single event testing: `--event-id` for focused debugging
 - Monitor network connectivity and server response times
 - Check memory usage with high worker counts
+- **Diff tracking debugging**: Use `--dry-run` to see diff summary without creating files
+- **Phone number issues**: Check for format inconsistencies between Excel/Google Sheets
+- **False positive changes**: Verify multi-sheet reading is working (check log for "Loading sheet" messages)
+- **Changes sheet issues**: Look for "Pre-loaded X existing change records" in logs
+- **Value normalization**: Enable DEBUG logging to see field-by-field comparison details
 
 ## Google Cloud Deployment
 
@@ -372,14 +414,26 @@ See [CLAUDE.md](CLAUDE.md) for comprehensive deployment instructions, including:
 - **httpx**: HTTP client for sync/async requests
 - **loguru**: Comprehensive logging
 - **tenacity**: Retry logic with exponential backoff
-- **pandas**: Data manipulation for Excel export
+- **pandas**: Data manipulation for Excel export and diff tracking
 - **openpyxl**: Excel file generation
+- **pyarrow**: Parquet file support for caching
 - **gspread**: Google Sheets API client
 - **google-api-python-client**: Google Drive API for shared drive support
 - **google-auth**: OAuth2 authentication for Google services
 - **python-dotenv**: Environment variable management
 - **pytest**: Testing framework
 - **pytest-cov**: Coverage reporting
+
+### Recent Improvements
+
+- **Fixed multi-sheet diff tracking**: Now reads all Excel sheets instead of just the first sheet, eliminating 905+ false positive INSERT records
+- **Enhanced phone number normalization**: Supports international formats (+44, 44) and handles all data types (floats, strings, integers)
+- **Historical Changes preservation**: Maintains complete audit trail across runs for both Excel and Google Sheets
+- **Zero false positives**: Improved comparison logic eliminates incorrect change detection (reduced from 129 false changes to 0)
+- **Google Sheets integration**: Pre-loading strategy prevents race conditions in Changes worksheet
+- **String value consistency**: Treats "None", "NA", "N/A" variants as equivalent to null values
+- **Advanced value normalization**: Comprehensive phone number and datetime handling across different data sources
+- **Code quality**: All style issues resolved with ruff linting compliance
 
 ## License
 

@@ -60,6 +60,7 @@ scraper.log
 # Generated files
 *.xlsx
 *.csv
+*.parquet
 
 # Lock files (we're using pip install, not uv)
 uv.lock

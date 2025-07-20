@@ -63,8 +63,8 @@ class TestEventParsing:
         assert event_48139 is not None
         assert event_48139.name == "Barnsley Gymnastics"
         assert event_48139.date == "28/07/2025"
-        assert event_48139.start_time == "09:30"
-        assert event_48139.end_time == "13:30"
+        assert event_48139.start_time.strftime("%H:%M") == "09:30"
+        assert event_48139.end_time.strftime("%H:%M") == "13:30"
         
 
     def test_parse_event_details(self, event_booking_index_soup: BeautifulSoup) -> None:

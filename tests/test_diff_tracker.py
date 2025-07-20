@@ -16,7 +16,7 @@ from requestry.diff_tracker import ChangeType, DataDiffTracker, RecordKey
 from requestry.models import Booking, Child, Event
 
 if TYPE_CHECKING:
-    from _pytest.fixtures import FixtureRequest
+    pass
 
 
 @pytest.fixture
@@ -220,10 +220,8 @@ class TestDataDiffTracker:
         tracker = DataDiffTracker()
         normalized = tracker._normalize_current_data(sample_events)
         
-        # Should have records for both bookings and all children
+        # Should have records for children only (matching Excel export structure)
         expected_keys = {
-            RecordKey(101, 1001),  # Booking 1001
-            RecordKey(101, 1002),  # Booking 1002
             RecordKey(101, 1001, "Alice Smith"),  # Child in booking 1001
             RecordKey(101, 1001, "Bob Johnson"),  # Child in booking 1001
             RecordKey(101, 1002, "Bob Johnson"),  # Child in booking 1002
@@ -231,27 +229,20 @@ class TestDataDiffTracker:
         
         assert set(normalized.keys()) == expected_keys
         
-        # Check booking record structure
-        booking_record = normalized[RecordKey(101, 1001)]
-        assert booking_record['Event ID'] == 101
-        assert booking_record['Booking ID'] == 1001
-        assert booking_record['Customer Name'] == "Jane Smith"
-        assert booking_record['Child Name'] is None
-        
         # Check child record structure
         child_record = normalized[RecordKey(101, 1001, "Alice Smith")]
-        assert child_record['Event ID'] == 101
-        assert child_record['Booking ID'] == 1001
-        assert child_record['Child Name'] == "Alice Smith"
-        assert child_record['Special Requirements'] == "Vegetarian"
+        assert child_record['Event_ID'] == 101
+        assert child_record['Booking_ID'] == 1001
+        assert child_record['Child_Name'] == "Alice Smith"
+        assert child_record['Special_Requirements'] == "Vegetarian"
     
     def test_create_insert_records(self, sample_events):
         """Test creating INSERT records for new data."""
         tracker = DataDiffTracker()
         changes = tracker._create_insert_records(sample_events)
         
-        # Should have INSERT records for all bookings and children
-        assert len(changes) == 5  # 2 bookings + 3 children
+        # Should have INSERT records for all children only (matching Excel export structure)
+        assert len(changes) == 3  # 3 children
         
         # All changes should be INSERT type
         for change in changes:
@@ -271,9 +262,9 @@ class TestDataDiffTracker:
         assert tracker._normalize_value("  test  ") == "test"
         assert tracker._normalize_value("normal") == "normal"
         
-        # Test datetime normalization
+        # Test datetime normalization (only date part is extracted)
         dt = datetime(2024, 1, 15, 10, 30)
-        assert tracker._normalize_value(dt) == "2024-01-15T10:30:00"
+        assert tracker._normalize_value(dt) == "2024-01-15"
     
     def test_compare_extracts_no_previous(self, sample_events):
         """Test comparison when no previous extract exists."""
@@ -283,8 +274,8 @@ class TestDataDiffTracker:
             non_existent_file = Path(temp_dir) / "non_existent.xlsx"
             changes = tracker.compare_extracts(sample_events, non_existent_file)
             
-            # Should create INSERT records for all data
-            assert len(changes) == 5  # 2 bookings + 3 children
+            # Should create INSERT records for all children only
+            assert len(changes) == 3  # 3 children
             for change in changes:
                 assert change.change_type == ChangeType.INSERT
     
@@ -392,7 +383,7 @@ class TestIntegration:
             
             # First run - no previous data
             changes1 = tracker.compare_extracts(sample_events, temp_file)
-            assert len(changes1) == 5  # All INSERTs
+            assert len(changes1) == 3  # All INSERTs (children only)
             
             # Export first run
             original_normalized = tracker._normalize_current_data(sample_events)

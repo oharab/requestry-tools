@@ -95,6 +95,24 @@ class DataDiffTracker:
         previous_data = self._load_previous_data(previous_file_path)
         current_data = self._normalize_current_data(current_events)
         
+        logger.debug(f"Current data has {len(current_data)} records")
+        logger.debug(f"Previous data has {len(previous_data)} records")
+        
+        # Log sample record structures for debugging
+        if current_data:
+            sample_current_key = next(iter(current_data))
+            sample_current_record = current_data[sample_current_key]
+            logger.debug(f"Sample current record key: {sample_current_key}")
+            logger.debug(f"Sample current record fields: {list(sample_current_record.keys())}")
+            logger.debug(f"Sample current record: {dict(list(sample_current_record.items())[:5])}")  # First 5 fields
+        
+        if previous_data:
+            sample_previous_key = next(iter(previous_data))
+            sample_previous_record = previous_data[sample_previous_key]
+            logger.debug(f"Sample previous record key: {sample_previous_key}")
+            logger.debug(f"Sample previous record fields: {list(sample_previous_record.keys())}")
+            logger.debug(f"Sample previous record: {dict(list(sample_previous_record.items())[:5])}")  # First 5 fields
+        
         # Perform comparison
         changes = self._detect_changes(current_data, previous_data)
         
@@ -110,11 +128,7 @@ class DataDiffTracker:
         
         for event in events:
             for booking in event.bookings:
-                # Add booking-level INSERT
-                booking_key = RecordKey(event.event_id, booking.booking_id)
-                changes.append(ChangeRecord(booking_key, ChangeType.INSERT, timestamp))
-                
-                # Add child-level INSERTs
+                # Only add child-level INSERTs to match Excel export structure
                 for child in booking.children:
                     if child.name:
                         child_key = RecordKey(event.event_id, booking.booking_id, child.name)
@@ -137,7 +151,23 @@ class DataDiffTracker:
         try:
             # Try to load as Excel first
             if file_path.suffix.lower() == '.xlsx':
-                df = pd.read_excel(file_path, sheet_name=0)  # First sheet
+                # Read all sheets and combine them
+                all_sheets = pd.read_excel(file_path, sheet_name=None)  # None means all sheets
+                
+                # Combine all sheets into a single DataFrame, excluding the "Changes" sheet
+                dataframes = []
+                for sheet_name, sheet_df in all_sheets.items():
+                    if sheet_name.lower() != 'changes':  # Skip the Changes sheet
+                        logger.debug(f"Loading sheet '{sheet_name}' with {len(sheet_df)} rows")
+                        dataframes.append(sheet_df)
+                
+                if not dataframes:
+                    logger.warning("No data sheets found in Excel file")
+                    return {}
+                
+                # Concatenate all data sheets
+                df = pd.concat(dataframes, ignore_index=True)
+                logger.debug(f"Combined {len(dataframes)} sheets into {len(df)} total rows")
             else:
                 df = pd.read_csv(file_path)
                 
@@ -151,6 +181,8 @@ class DataDiffTracker:
         """
         Normalize current extract data to standard format.
         
+        Only create child-level records to match Excel export structure.
+        
         Args:
             events: Current event data
             
@@ -161,11 +193,7 @@ class DataDiffTracker:
         
         for event in events:
             for booking in event.bookings:
-                # Booking-level record
-                booking_key = RecordKey(event.event_id, booking.booking_id)
-                records[booking_key] = self._booking_to_dict(event, booking)
-                
-                # Child-level records
+                # Only create child-level records to match Excel export
                 for child in booking.children:
                     if child.name:
                         child_key = RecordKey(event.event_id, booking.booking_id, child.name)
@@ -186,10 +214,10 @@ class DataDiffTracker:
         records = {}
         
         for _, row in df.iterrows():
-            # Extract key components
-            event_id = int(row.get('Event ID', 0))
-            booking_id = int(row.get('Booking ID', 0))
-            child_name = row.get('Child Name') if pd.notna(row.get('Child Name')) else None
+            # Extract key components - use Excel export column names
+            event_id = int(row.get('Event_ID', 0))
+            booking_id = int(row.get('Booking_ID', 0))
+            child_name = row.get('Child_Name') if pd.notna(row.get('Child_Name')) else None
             
             key = RecordKey(event_id, booking_id, child_name)
             
@@ -224,19 +252,42 @@ class DataDiffTracker:
         current_keys = set(current.keys())
         previous_keys = set(previous.keys())
         
+        logger.debug("Key comparison:")
+        logger.debug(f"  Current keys: {len(current_keys)}")
+        logger.debug(f"  Previous keys: {len(previous_keys)}")
+        logger.debug(f"  Common keys: {len(current_keys & previous_keys)}")
+        logger.debug(f"  New keys: {len(current_keys - previous_keys)}")
+        logger.debug(f"  Deleted keys: {len(previous_keys - current_keys)}")
+        
         # Detect INSERTs (in current but not in previous)
-        for key in current_keys - previous_keys:
+        insert_keys = current_keys - previous_keys
+        logger.debug(f"INSERT records: {len(insert_keys)}")
+        for key in insert_keys:
+            logger.debug(f"  INSERT: {key}")
             changes.append(ChangeRecord(key, ChangeType.INSERT, timestamp))
         
         # Detect DELETEs (in previous but not in current)
-        for key in previous_keys - current_keys:
+        delete_keys = previous_keys - current_keys
+        logger.debug(f"DELETE records: {len(delete_keys)}")
+        for key in delete_keys:
+            logger.debug(f"  DELETE: {key}")
             changes.append(ChangeRecord(key, ChangeType.DELETE, timestamp))
         
         # Detect UPDATEs (in both, but with differences)
-        for key in current_keys & previous_keys:
+        common_keys = current_keys & previous_keys
+        logger.debug(f"Checking {len(common_keys)} common records for updates...")
+        
+        update_count = 0
+        for key in common_keys:
             change_record = self._compare_records(key, current[key], previous[key], timestamp)
             if change_record:
                 changes.append(change_record)
+                update_count += 1
+                logger.debug(f"  UPDATE: {key}")
+            else:
+                logger.debug(f"  UNCHANGED: {key}")
+        
+        logger.debug(f"UPDATE records: {update_count}")
         
         return changes
     
@@ -259,22 +310,43 @@ class DataDiffTracker:
         # Get all fields from both records
         all_fields = set(current_record.keys()) | set(previous_record.keys())
         
+        logger.debug(f"Comparing record {key}:")
+        logger.debug(f"  Current fields: {len(current_record.keys())} - {list(current_record.keys())}")
+        logger.debug(f"  Previous fields: {len(previous_record.keys())} - {list(previous_record.keys())}")
+        logger.debug(f"  All fields to check: {len(all_fields)}")
+        
+        different_fields = []
         for field_name in all_fields:
             current_value = current_record.get(field_name)
             previous_value = previous_record.get(field_name)
             
-            # Normalize values for comparison
-            current_normalized = self._normalize_value(current_value)
-            previous_normalized = self._normalize_value(previous_value)
+            # Special handling for phone number fields (handle trailing spaces)
+            if field_name.strip() in ('Phone', 'Emergency contact details (name and phone number)', 'Doctor details (name and phone number)'):
+                current_normalized = self._normalize_phone_value(current_value)
+                previous_normalized = self._normalize_phone_value(previous_value)
+            else:
+                # Normalize values for comparison
+                current_normalized = self._normalize_value(current_value)
+                previous_normalized = self._normalize_value(previous_value)
             
             if current_normalized != previous_normalized:
+                different_fields.append(field_name)
+                logger.debug(f"    DIFF in {field_name}:")
+                logger.debug(f"      Current: {repr(current_value)} -> normalized: {repr(current_normalized)}")
+                logger.debug(f"      Previous: {repr(previous_value)} -> normalized: {repr(previous_normalized)}")
+                
                 if self.enable_field_level_tracking:
                     field_changes[field_name] = (previous_value, current_value)
+            else:
+                logger.debug(f"    SAME {field_name}: {repr(current_normalized)}")
         
         if field_changes:
+            logger.debug(f"  Result: UPDATE detected - {len(different_fields)} fields changed: {different_fields}")
             change_record = ChangeRecord(key, ChangeType.UPDATE, timestamp)
             change_record.field_changes = field_changes
             return change_record
+        else:
+            logger.debug("  Result: NO CHANGES")
         
         return None
     
@@ -291,51 +363,228 @@ class DataDiffTracker:
         if pd.isna(value) or value is None or value == "":
             return None
         
-        # Convert timestamps to string for comparison
+        # Handle boolean values - convert to consistent string format
+        if isinstance(value, bool):
+            return str(value).lower()  # True -> 'true', False -> 'false'
+        
+        # Convert datetime-related objects to consistent date-only format for comparison
         if isinstance(value, datetime):
+            # For datetime objects, extract just the date part
+            return value.date().isoformat()
+        
+        # Handle pandas Timestamp objects  
+        if hasattr(value, 'date') and callable(getattr(value, 'date')):
+            # This handles pandas Timestamp objects
+            return value.date().isoformat()
+        
+        # Handle date objects from datetime module  
+        from datetime import date, time
+        if isinstance(value, date):
             return value.isoformat()
         
-        # Strip whitespace from strings
+        # Handle time objects from datetime module - convert to string format like Excel
+        if isinstance(value, time):
+            return value.strftime('%H:%M:%S')
+        
+        # Strip whitespace from strings and handle special cases
         if isinstance(value, str):
-            return value.strip()
+            stripped = value.strip()
+            
+            # Convert empty strings and "None" variants to None for consistency
+            if stripped == '' or stripped.lower() in ('none', 'null', 'n/a', 'na'):
+                return None
+            
+            # Convert string boolean representations
+            if stripped.lower() in ('true', 'false'):
+                return stripped.lower()
+            
+            # Try to parse datetime strings from Google Sheets (format: "16/06/2025 12:40:36")
+            if '/' in stripped and ':' in stripped and len(stripped) >= 16:
+                try:
+                    # Parse common datetime formats from Google Sheets
+                    from datetime import datetime as dt_class
+                    # Try DD/MM/YYYY HH:MM:SS format first
+                    if stripped.count('/') == 2 and stripped.count(':') == 2:
+                        parsed_dt = dt_class.strptime(stripped, '%d/%m/%Y %H:%M:%S')
+                        return parsed_dt.date().isoformat()  # Return just date part for comparison consistency
+                except ValueError:
+                    try:
+                        # Try MM/DD/YYYY HH:MM:SS format
+                        parsed_dt = dt_class.strptime(stripped, '%m/%d/%Y %H:%M:%S')
+                        return parsed_dt.date().isoformat()
+                    except ValueError:
+                        pass  # Not a datetime string, continue with other parsing
+            
+            # Try to parse date-only strings (format: "16/06/2025")
+            if '/' in stripped and ':' not in stripped and len(stripped) >= 8:
+                try:
+                    from datetime import datetime as dt_class
+                    # Try DD/MM/YYYY format first
+                    if stripped.count('/') == 2:
+                        parsed_dt = dt_class.strptime(stripped, '%d/%m/%Y')
+                        return parsed_dt.date().isoformat()
+                except ValueError:
+                    try:
+                        # Try MM/DD/YYYY format
+                        parsed_dt = dt_class.strptime(stripped, '%m/%d/%Y')
+                        return parsed_dt.date().isoformat()
+                    except ValueError:
+                        pass  # Not a date string, continue with other parsing
+            
+            # Normalize time strings to consistent format (remove microseconds if present)
+            if ':' in stripped and (len(stripped) <= 8 or stripped.count(':') == 2):
+                try:
+                    # Try to parse as time and reformat
+                    from datetime import time as datetime_time
+                    parsed_time = datetime_time.fromisoformat(stripped.split('.')[0])  # Remove microseconds if present
+                    return parsed_time.strftime('%H:%M:%S')
+                except ValueError:
+                    pass  # Not a time string, continue with normal string handling
+            
+            return stripped
+        
+        # Convert numeric types to consistent format
+        if isinstance(value, (int, float)) and pd.notna(value):
+            return value
         
         return value
     
+    def _normalize_phone_value(self, value: Any) -> Any:
+        """
+        Normalize phone number values for comparison.
+        
+        Handles different formats:
+        - Float: 7450214749.0 -> '07450214749' (assumes UK mobile, adds leading 0)
+        - String with quote prefix: "'07450214749" -> '07450214749'
+        - Plain string: "07450214749" -> '07450214749'
+        - None/NaN -> None
+        
+        Args:
+            value: Phone value to normalize
+            
+        Returns:
+            Normalized phone value as string with consistent format
+        """
+        if pd.isna(value) or value is None or value == "":
+            return None
+        
+        # Handle float phone numbers (remove .0 suffix and format consistently)
+        if isinstance(value, float):
+            # Convert to string and remove decimal if it's .0
+            phone_str = str(int(value)) if value.is_integer() else str(value)
+            
+            # Handle international format (447xxxxxxxxx -> 07xxxxxxxxx)
+            if len(phone_str) >= 12 and phone_str.startswith('44'):
+                uk_number = '0' + phone_str[2:]  # Remove 44, add 0
+                return uk_number
+            
+            # For UK numbers that lost leading zero, add it back
+            # Mobile numbers: 07xxx (10 digits starting with 7)
+            # Landline numbers: 01xxx, 02xxx, 03xxx (10 digits starting with 1, 2, or 3)
+            if len(phone_str) == 10 and phone_str[0] in '1237':
+                phone_str = '0' + phone_str
+            return phone_str
+        
+        # Handle string phone numbers
+        if isinstance(value, str):
+            stripped = value.strip()
+            # Remove quote prefix if present
+            if stripped.startswith("'"):
+                stripped = stripped[1:]  # Remove the leading quote
+            
+            # Handle "None" variants for phone fields (normalize to None)
+            if stripped == '' or stripped.lower() in ('none', 'null', 'n/a', 'na'):
+                return None
+            
+            # Handle international format (+44 or 44)
+            if stripped.startswith('+44'):
+                # Convert +447xxxxxxxxx to 07xxxxxxxxx, +441xxxxxxxxx to 01xxxxxxxxx, etc.
+                uk_number = '0' + stripped[3:]  # Remove +44, add 0
+                return uk_number
+            elif stripped.startswith('44') and len(stripped) >= 12:
+                # Convert 447xxxxxxxxx to 07xxxxxxxxx, 441xxxxxxxxx to 01xxxxxxxxx, etc.
+                uk_number = '0' + stripped[2:]  # Remove 44, add 0
+                return uk_number
+            
+            # Normalize leading zero for UK numbers
+            # Mobile numbers: 07xxx (10 digits starting with 7)
+            # Landline numbers: 01xxx, 02xxx, 03xxx (10 digits starting with 1, 2, or 3)
+            if len(stripped) == 10 and stripped[0] in '1237':
+                stripped = '0' + stripped
+            return stripped
+        
+        # Handle integer phone numbers (from Google Sheets numeric data)
+        if isinstance(value, int):
+            phone_str = str(value)
+            
+            # Handle international format (447xxxxxxxxx -> 07xxxxxxxxx)
+            if len(phone_str) >= 12 and phone_str.startswith('44'):
+                uk_number = '0' + phone_str[2:]  # Remove 44, add 0
+                return uk_number
+            
+            # For UK numbers that lost leading zero, add it back
+            # Mobile numbers: 07xxx (10 digits starting with 7)
+            # Landline numbers: 01xxx, 02xxx, 03xxx (10 digits starting with 1, 2, or 3)
+            if len(phone_str) == 10 and phone_str[0] in '1237':
+                phone_str = '0' + phone_str
+            return phone_str
+        
+        # Convert other types to string and apply same normalization
+        phone_str = str(value)
+        
+        # Handle international format (447xxxxxxxxx -> 07xxxxxxxxx)
+        if len(phone_str) >= 12 and phone_str.startswith('44'):
+            uk_number = '0' + phone_str[2:]  # Remove 44, add 0
+            return uk_number
+        
+        # For UK numbers that lost leading zero, add it back
+        # Mobile numbers: 07xxx (10 digits starting with 7)
+        # Landline numbers: 01xxx, 02xxx, 03xxx (10 digits starting with 1, 2, or 3)
+        if len(phone_str) == 10 and phone_str[0] in '1237':
+            phone_str = '0' + phone_str
+        return phone_str
+    
     def _booking_to_dict(self, event: Event, booking: Booking) -> Dict[str, Any]:
-        """Convert booking to normalized dictionary."""
+        """Convert booking to normalized dictionary matching exact Excel export format."""
+        # Format phone as string to match Excel export formatting
+        phone_formatted = f"'{booking.phone}" if booking.phone else ""
+        
         return {
-            'Event ID': event.event_id,
-            'Event Name': event.name,
-            'Event Date': event.date,
-            'Event Location': event.location,
-            'Booking ID': booking.booking_id,
-            'Customer Name': booking.customer_name,
-            'Tickets': booking.tickets,
+            'Event_Date': event.date,
+            'Event_ID': event.event_id,
+            'Location': event.location,
+            'Event_DateTime_Start': event.start_time,  # Keep as time object to match Excel
+            'Event_DateTime_End': event.end_time,      # Keep as time object to match Excel  
+            'Booking_Status': booking.booking_status,
+            'Booking_ID': booking.booking_id,
+            'Customer_Name': booking.customer_name,
+            'Ticket_Count': booking.tickets,
             'Address': booking.address,
             'Email': booking.email,
-            'Phone': booking.phone,
-            'Booking Date': booking.booking_date.isoformat() if booking.booking_date else None,
-            'Booking Status': booking.booking_status,
-            'Paid Status': booking.paid_status,
-            'Child Count': len(booking.children),
-            'Child Name': None,  # Booking-level record
+            'Phone': phone_formatted,
+            'Booking_DateTime': booking.booking_date,  # Keep as datetime object to match Excel
+            'Paid_Status': booking.paid_status,
+            'Child_Name': None,  # Booking-level record
         }
     
     def _child_to_dict(self, event: Event, booking: Booking, child: Child) -> Dict[str, Any]:
-        """Convert child to normalized dictionary."""
+        """Convert child to normalized dictionary matching exact Excel export format."""
         record = self._booking_to_dict(event, booking)
         record.update({
-            'Child Name': child.name,
-            'Child DOB': child.date_of_birth.isoformat() if child.date_of_birth else None,
-            'Child Gender': child.gender,
-            'Medical Conditions': child.medical_conditions,
-            'Special Requirements': child.special_requirements,
-            'Check In Time': child.check_in_time,
+            'Child_Name': child.name,
+            'Child_DoB': child.date_of_birth,  # Keep as date object to match Excel
+            'Special_Requirements': child.special_requirements,
+            'Check_In_Time': child.check_in_time,
         })
         
-        # Add attendee data fields
-        for key, value in child.attendee_data.items():
-            record[f'Attendee_{key}'] = value
+        # Add attendee data fields with same formatting as Excel export
+        if child.attendee_data:
+            for key, value in child.attendee_data.items():
+                # Format emergency contact details as string to prevent phone number conversion
+                if key == "Emergency contact details (name and phone number)" and value:
+                    record[key] = f"'{value}"
+                else:
+                    record[key] = value
         
         return record
     

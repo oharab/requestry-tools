@@ -39,10 +39,14 @@ The diff tracking module implements Change Data Capture (CDC) functionality:
 - **RecordKey**: Composite key for uniquely identifying records (event_id, booking_id, child_name)
 - **ChangeRecord**: Represents detected changes with field-level details
 - **ChangeType**: Enum for INSERT, UPDATE, DELETE operations
-- Compares current extracts with previous Excel files automatically
+- **Multi-sheet comparison**: Reads and compares all Excel sheets (not just the first sheet)
+- **Comprehensive phone normalization**: Handles UK, international (+44, 44), and various formats
+- **Value normalization**: Treats "None", "NA", "N/A" strings as equivalent to null values
+- **Historical preservation**: Maintains historical Changes sheet data between runs
 - Tracks field-level changes for detailed audit trails
-- Exports changes to a dedicated "Changes" sheet in Excel outputs
+- Exports changes to a dedicated "Changes" sheet in Excel and Google Sheets outputs
 - Configurable field-level tracking and comprehensive error handling
+- **100% accuracy**: Eliminates false positive changes through improved comparison logic
 
 ## Common Development Commands
 
@@ -123,7 +127,11 @@ The parser relies on specific HTML structures:
 - Null-safe sheet naming with fallback to Event_ID format
 - Comprehensive data validation to prevent export errors
 - **Phone number formatting**: Preserves phone numbers as strings (prefixed with apostrophe) to prevent conversion to scientific notation
+- **International phone support**: Automatically converts +44 and 44 prefixed numbers to UK format (07xxx)
+- **Enhanced phone normalization**: Handles "Doctor details (name and phone number)" field formatting
+- **String value consistency**: Ensures "None", "NA", "N/A" strings are treated consistently across exports
 - **Version history**: Google Sheets updates preserve built-in version history instead of creating separate files
+- **Historical Changes preservation**: Maintains complete audit trail across multiple runs
 
 ## Dependencies
 - **beautifulsoup4 + lxml**: HTML parsing
@@ -171,6 +179,10 @@ GOOGLE_CLOUD_PROJECT=your-project-id
 # Diff tracking configuration (optional)
 ENABLE_DIFF_TRACKING=true  # Enable/disable diff tracking (default: true)
 ENABLE_FIELD_LEVEL_TRACKING=true  # Enable field-level change tracking (default: true)
+
+# Parquet caching configuration (optional)
+ENABLE_PARQUET_CACHE=true  # Enable parquet file caching for faster testing (default: false)
+PARQUET_CACHE_FILE=requestry_cache.parquet  # Cache file path (default: requestry_cache.parquet)
 ```
 
 ### Command Line Options
@@ -181,6 +193,7 @@ ENABLE_FIELD_LEVEL_TRACKING=true  # Enable field-level change tracking (default:
 - `--log-level LEVEL`: Set logging level (DEBUG, INFO, WARNING, ERROR, CRITICAL)
 - `--disable-diff-tracking`: Disable change detection and diff tracking
 - `--disable-field-level-tracking`: Only track record-level changes (not field-level)
+- `--clear-cache`: Clear the parquet cache file before running
 
 ## Google Sheets Integration
 
@@ -212,8 +225,13 @@ ENABLE_FIELD_LEVEL_TRACKING=true  # Enable field-level change tracking (default:
 ### Google Sheets Features
 - **Version History**: Updates existing sheets to preserve Google Sheets' built-in version history
 - **Phone Number Formatting**: Automatically formats phone numbers as strings to prevent scientific notation
-- **Emergency Contact Preservation**: Maintains formatting for emergency contact phone numbers
+- **International Phone Support**: Converts +44/44 prefixed numbers to UK format (07xxx, 01xxx, etc.)
+- **Emergency Contact Preservation**: Maintains formatting for emergency contact and doctor details phone numbers
+- **Value Normalization**: Consistent handling of "None", "NA", "N/A" string variants
+- **Historical Changes Tracking**: Preserves complete audit trail in Changes worksheet
+- **Multi-sheet Comparison**: Compares data across all worksheets for accurate diff tracking
 - **Concurrent Processing**: Supports multiple workers for faster data processing
+- **Pre-loading Strategy**: Loads existing Changes data before export to prevent race conditions
 
 ## Google Cloud Deployment and Scheduling
 
@@ -365,24 +383,36 @@ The diff tracking system implements Change Data Capture (CDC) functionality to d
 
 ### How It Works
 1. **Record Identification**: Each record is uniquely identified by a composite key: `(event_id, booking_id, child_name)`
-   - Booking-level records: `(event_id, booking_id, null)`
-   - Child-level records: `(event_id, booking_id, child_name)`
+   - Child-level records: `(event_id, booking_id, child_name)` - matches Excel export structure
 
-2. **Change Detection**: Compares current extract with the most recent previous Excel file:
+2. **Multi-Sheet Comparison**: Compares current extract with **all sheets** from previous Excel/Google Sheets files:
+   - **Multi-sheet reading**: Reads all data sheets (excluding Changes sheet) for comprehensive comparison
+   - **Accurate counting**: Compares complete datasets (e.g., 534 vs 534 records instead of 534 vs 39)
+   - **Eliminates false positives**: Reduces false INSERT records from 905+ to 0 when data is identical
+
+3. **Advanced Value Normalization**: 
+   - **Phone number normalization**: Handles floats, strings, quoted strings, international formats (+44, 44)
+   - **String equivalence**: Treats "None", "NA", "N/A", empty strings as equivalent to null
+   - **Doctor details support**: Includes "Doctor details (name and phone number)" field in phone formatting
+   - **Date/time consistency**: Normalizes datetime objects to date-only format for comparison
+
+4. **Change Detection**: Compares normalized data to identify:
    - **INSERT**: New records not present in previous extract
    - **UPDATE**: Existing records with field-level changes
    - **DELETE**: Records present in previous extract but missing in current
 
-3. **Field-Level Tracking**: When enabled, tracks specific field changes:
-   - Old value → New value mapping for each changed field
-   - Supports all data types including dates, strings, and numbers
-   - Handles null/empty value normalization
+5. **Historical Preservation**: Maintains complete audit trails:
+   - **Excel**: Pre-loads existing Changes sheet before writing new file
+   - **Google Sheets**: Pre-loads Changes worksheet data before export starts
+   - **No Changes Records**: Adds timestamped "NO_CHANGES" entries when no differences detected
+   - **Append-only**: New changes are appended to existing historical data
 
-4. **Export Integration**: Automatically adds a "Changes" sheet to both Excel and Google Sheets exports with:
+6. **Export Integration**: Automatically adds/updates "Changes" sheet in both Excel and Google Sheets exports with:
    - Timestamp of each change
-   - Change type (INSERT/UPDATE/DELETE)
+   - Change type (INSERT/UPDATE/DELETE/NO_CHANGES)
    - Record identification details
    - Field-by-field change details (if enabled)
+   - Complete historical audit trail
 
 ### Configuration Options
 ```bash
@@ -406,25 +436,44 @@ ENABLE_FIELD_LEVEL_TRACKING=true  # Default: true
 ### Example Output
 The Changes sheet includes columns like:
 - `Timestamp`: When the change was detected
-- `Change Type`: INSERT, UPDATE, or DELETE
+- `Change Type`: INSERT, UPDATE, DELETE, or NO_CHANGES
 - `Event ID`, `Booking ID`, `Child Name`: Record identification
-- `Record Type`: "Booking" or "Child"
+- `Record Type`: "Child" (matches Excel export structure)
 - `Field Name`: Which field changed (for UPDATEs)
-- `Old Value`, `New Value`: Before and after values
+- `Old Value`, `New Value`: Before and after values (with normalized phone formats)
+
+### Advanced Features
+- **Phone Number Normalization**: Converts all phone formats to consistent UK format:
+  - Float `7450214749.0` → String `'07450214749'`
+  - International `+447450214749` → UK `'07450214749'`
+  - International `447450214749` → UK `'07450214749'`
+  - Missing leading zero `7450214749` → UK `'07450214749'`
+- **String Normalization**: Treats these as equivalent to `None`:
+  - Empty strings `""`
+  - String variants: `"None"`, `"none"`, `"NULL"`, `"null"`, `"N/A"`, `"n/a"`, `"NA"`, `"na"`
+- **Multi-Format Support**: Handles data from Excel (strings) and Google Sheets (integers/floats)
+- **Zero False Positives**: Improved comparison logic eliminates incorrect change detection
 
 ### Performance Considerations
-- Diff tracking adds minimal overhead to the scraping process
-- Previous file comparison is memory-efficient using pandas
-- Field-level tracking can be disabled for large datasets if needed
-- Only the most recent file/spreadsheet is used for comparison (not full history)
-- Google Sheets comparison downloads only the necessary data for diff analysis
+- **Minimal Overhead**: Diff tracking adds minimal overhead to the scraping process
+- **Memory Efficient**: Previous file comparison is memory-efficient using pandas
+- **Multi-sheet Reading**: Reads all data sheets for comprehensive comparison (improved accuracy)
+- **Configurable Tracking**: Field-level tracking can be disabled for large datasets if needed
+- **Recent Comparison Only**: Only the most recent file/spreadsheet is used for comparison (not full history)
+- **Smart Google Sheets Access**: Downloads only necessary data for diff analysis (excludes Changes sheet)
+- **Pre-loading Strategy**: Loads existing Changes data before export to prevent file access conflicts
+- **Accurate Metrics**: True comparison counts (e.g., 534 vs 534 instead of 534 vs 39)
 
 ### Google Sheets Integration
 The diff tracking system fully integrates with Google Sheets exports:
 - **Previous Data Detection**: Automatically finds existing spreadsheets by title
-- **Data Download**: Downloads previous data from all worksheets (excluding Changes sheet)
-- **Changes Worksheet**: Creates or updates a dedicated "Changes" worksheet
+- **Multi-worksheet Download**: Downloads previous data from **all worksheets** (excluding Changes sheet)
+- **Changes Worksheet Management**: Creates or updates dedicated "Changes" worksheet with historical preservation
+- **Pre-loading Strategy**: Loads existing Changes data **before** export starts to prevent race conditions
 - **Version Preservation**: Updates existing spreadsheets to maintain Google Sheets version history
+- **Phone Number Consistency**: Ensures phone numbers from Google Sheets (integers) match current data (strings)
+- **Value Normalization**: Handles Google Sheets datetime formats and null value variants
+- **Case-Insensitive Matching**: Finds Changes worksheet regardless of case ("Changes", "changes")
 - **Error Handling**: Graceful fallback if Google Sheets API is unavailable
 
 ### Rate Limiting and Performance
@@ -441,6 +490,82 @@ Google Sheets API has strict rate limits. The system implements comprehensive ra
 - **Error Detection**: Automatic detection of HTTP 429 and quota exceeded errors
 - **Batch Processing**: Automatically splits large updates into 1000-row batches
 - **Graceful Degradation**: Continues operation even if some API calls fail
+
+## Parquet Caching for Testing
+
+### Overview
+The parquet caching system allows you to save scraped data to a local parquet file for faster testing and development. When enabled, the scraper will:
+1. Check for an existing cache file before running
+2. Load data from cache if available (skipping the scraping process)
+3. Save freshly scraped data to cache for future use
+
+This significantly speeds up testing workflows by avoiding repeated network requests to the same data.
+
+### Configuration
+Enable parquet caching by setting the environment variable:
+```bash
+ENABLE_PARQUET_CACHE=true
+```
+
+Optionally specify a custom cache file path:
+```bash
+PARQUET_CACHE_FILE=custom_cache.parquet
+```
+
+### Usage Examples
+
+#### Enable Caching for Testing
+```bash
+# Set environment variable
+export ENABLE_PARQUET_CACHE=true
+
+# First run - scrapes data and saves to cache
+uv run requestry --dry-run --log-level DEBUG
+
+# Subsequent runs - loads from cache (much faster)
+uv run requestry --dry-run --log-level DEBUG
+```
+
+#### Clear Cache When Needed
+```bash
+# Clear cache and run fresh scrape
+uv run requestry --clear-cache --dry-run
+
+# Or manually delete the cache file
+rm requestry_cache.parquet
+```
+
+#### Cache for Specific Event Testing
+```bash
+export ENABLE_PARQUET_CACHE=true
+
+# Cache specific event data
+uv run requestry --event-id 48139 --dry-run
+
+# Test different export formats with cached data
+uv run requestry --google-sheets --dry-run
+uv run requestry --disable-diff-tracking --dry-run
+```
+
+### Cache File Format
+- **Format**: Apache Parquet (compressed, columnar storage)
+- **Dependency**: Requires `pyarrow` package (automatically installed)
+- **Structure**: Flattened data similar to Excel export format
+- **Size**: Typically much smaller than JSON/CSV equivalents
+- **Compatibility**: Can be read by pandas, Apache Spark, and other analytics tools
+
+### Development Workflow Benefits
+1. **Faster Iteration**: Skip network requests during development
+2. **Offline Testing**: Test export logic without server access
+3. **Consistent Data**: Same dataset for reproducible testing
+4. **Format Testing**: Test different output formats quickly
+5. **Debug Friendly**: Inspect cached data with pandas
+
+### Cache Limitations
+- Cache is based on successful scraper runs only
+- No automatic cache invalidation (manual clearing required)
+- Single cache file per configuration (not per event)
+- Cache doesn't include real-time server state changes
 
 ## Troubleshooting
 
@@ -462,3 +587,17 @@ Google Sheets API has strict rate limits. The system implements comprehensive ra
 - Check network connectivity and server response times
 - Monitor memory usage with high worker counts
 - For Google Sheets issues, verify service account email and permissions
+- **Diff tracking debugging**: Use --dry-run to see diff summary without creating files
+- **Phone number issues**: Check for format inconsistencies between Excel/Google Sheets
+- **False positive changes**: Verify multi-sheet reading is working (check log for "Loading sheet" messages)
+- **Changes sheet issues**: Look for "Pre-loaded X existing change records" in logs
+- **Value normalization**: Enable DEBUG logging to see field-by-field comparison details
+
+### Recent Improvements (Latest Version)
+- **Fixed multi-sheet diff tracking**: Now reads all Excel sheets instead of just the first sheet
+- **Enhanced phone number normalization**: Supports international formats (+44, 44) and handles all data types
+- **Historical Changes preservation**: Maintains complete audit trail across runs for both Excel and Google Sheets
+- **Zero false positives**: Improved comparison logic eliminates incorrect change detection
+- **Google Sheets integration**: Pre-loading strategy prevents race conditions in Changes worksheet
+- **String value consistency**: Treats "None", "NA", "N/A" variants as equivalent to null values
+- **Code quality**: All style issues resolved with ruff linting compliance

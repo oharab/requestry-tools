@@ -4,12 +4,12 @@ import os
 from typing import TYPE_CHECKING
 
 from loguru import logger
+import pandas as pd
 
 from .diff_tracker import DataDiffTracker
 from .google_sheets_service import GoogleSheetsService
 
 if TYPE_CHECKING:
-    import pandas as pd
     from .models import Event
 
 
@@ -81,7 +81,8 @@ def export_to_google_sheets(
         spreadsheet_url = sheets_service.create_or_update_spreadsheet(
             title=spreadsheet_title,
             events=events,
-            changes_df=changes_df
+            changes_df=changes_df,
+            enable_diff_tracking=enable_diff_tracking
         )
 
         logger.info(f"Successfully exported data to Google Sheets: {spreadsheet_url}")
@@ -249,7 +250,7 @@ def _perform_google_sheets_diff_tracking(
     spreadsheet_title: str, 
     sheets_service: GoogleSheetsService,
     enable_field_level_tracking: bool
-) -> "pd.DataFrame | None":
+) -> pd.DataFrame | None:
     """
     Perform diff tracking by comparing current events with previous Google Sheets data.
     
@@ -263,8 +264,6 @@ def _perform_google_sheets_diff_tracking(
         DataFrame with changes if any found, None otherwise
     """
     try:
-        import pandas as pd
-        
         # Find existing spreadsheet
         existing_spreadsheet = sheets_service.find_existing_spreadsheet(spreadsheet_title)
         if not existing_spreadsheet:

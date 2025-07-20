@@ -5,7 +5,7 @@ Tests for Google Sheets diff tracking integration.
 from __future__ import annotations
 
 from unittest.mock import MagicMock, patch
-from datetime import date, datetime
+from datetime import date
 
 import pandas as pd
 import pytest
@@ -170,7 +170,7 @@ class TestGoogleSheetsDiffIntegration:
                 mock_temp_path.unlink = MagicMock()
                 mock_path.return_value = mock_temp_path
                 
-                with patch('pandas.DataFrame.to_excel') as mock_to_excel:
+                with patch('pandas.DataFrame.to_excel'):
                     with patch('requestry.google_sheets_exporter.DataDiffTracker') as mock_diff_tracker_class:
                         # Setup mock diff tracker
                         mock_diff_tracker = MagicMock()

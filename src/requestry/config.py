@@ -42,3 +42,7 @@ GOOGLE_SHEETS_TITLE: Final[str] = os.getenv("GOOGLE_SHEETS_TITLE", "Requestry_Da
 # Diff tracking settings
 ENABLE_DIFF_TRACKING: Final[bool] = os.getenv("ENABLE_DIFF_TRACKING", "true").lower() in ("true", "1", "yes")
 ENABLE_FIELD_LEVEL_TRACKING: Final[bool] = os.getenv("ENABLE_FIELD_LEVEL_TRACKING", "true").lower() in ("true", "1", "yes")
+
+# Caching settings
+ENABLE_PARQUET_CACHE: Final[bool] = os.getenv("ENABLE_PARQUET_CACHE", "false").lower() in ("true", "1", "yes")
+PARQUET_CACHE_FILE: Final[str] = os.getenv("PARQUET_CACHE_FILE", "requestry_cache.parquet")

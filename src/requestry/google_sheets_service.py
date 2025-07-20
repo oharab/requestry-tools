@@ -5,6 +5,7 @@ from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
 import gspread
+import pandas as pd
 import tenacity
 from google.oauth2 import service_account
 from googleapiclient.discovery import build
@@ -12,7 +13,6 @@ from googleapiclient.errors import HttpError
 from loguru import logger
 
 if TYPE_CHECKING:
-    import pandas as pd
     from .models import Event
 
 
@@ -116,7 +116,7 @@ class GoogleSheetsService:
             logger.error(f"Failed to authenticate with Google Sheets: {e}")
             raise
 
-    def create_or_update_spreadsheet(self, title: str, events: list[Event], changes_df: "pd.DataFrame | None" = None) -> str:
+    def create_or_update_spreadsheet(self, title: str, events: list[Event], changes_df: pd.DataFrame | None = None, enable_diff_tracking: bool = True) -> str:
         """
         Create a new spreadsheet or update an existing one with versioning.
 
@@ -124,6 +124,7 @@ class GoogleSheetsService:
             title: The base title for the spreadsheet.
             events: List of events to export.
             changes_df: DataFrame with changes to add as a separate sheet.
+            enable_diff_tracking: Whether diff tracking is enabled.
 
         Returns:
             The URL of the created/updated spreadsheet.
@@ -139,18 +140,20 @@ class GoogleSheetsService:
                 logger.info(f"Found existing spreadsheet with title '{title}'. Updating existing sheet.")
                 # Use the existing sheet directly - this preserves version history
                 spreadsheet = existing_sheets[0]
+                
+                # Load existing Changes sheet data BEFORE export (like Excel exporter does)
+                existing_changes_data = self._load_existing_changes_data(spreadsheet)
             else:
                 logger.info(f"Creating new spreadsheet: {title}")
                 # Create completely new spreadsheet with base title
                 spreadsheet = self._create_new_spreadsheet(title)
+                existing_changes_data = None
 
             # Export data to the spreadsheet
             self._export_events_to_spreadsheet(spreadsheet, events)
             
-            # Add changes sheet if we have changes data
-            if changes_df is not None and not changes_df.empty:
-                logger.info(f"Adding changes sheet with {len(changes_df)} change records")
-                self._add_changes_sheet(spreadsheet, changes_df)
+            # Handle changes sheet - preserve historical data and add new changes
+            self._handle_changes_sheet(spreadsheet, changes_df, enable_diff_tracking, existing_changes_data)
             
             logger.info(f"Successfully created/updated spreadsheet: {spreadsheet.url}")
             return spreadsheet.url
@@ -290,9 +293,13 @@ class GoogleSheetsService:
         """Export events data to the spreadsheet."""
         logger.info(f"Exporting {len(events)} events to spreadsheet")
         
-        # Clear existing worksheets except the first one
+        # Clear existing worksheets except the first one and the Changes sheet
         worksheets = spreadsheet.worksheets()
         for worksheet in worksheets[1:]:
+            # Don't delete the Changes sheet - preserve historical data
+            if worksheet.title.lower() == 'changes':
+                logger.info("Preserving existing Changes worksheet with historical data")
+                continue
             try:
                 spreadsheet.del_worksheet(worksheet)
             except Exception as e:
@@ -478,7 +485,143 @@ class GoogleSheetsService:
             logger.error(f"Error downloading spreadsheet data: {e}")
             return None
 
-    def _add_changes_sheet(self, spreadsheet: gspread.Spreadsheet, changes_df: "pd.DataFrame") -> None:
+    def _load_existing_changes_data(self, spreadsheet: gspread.Spreadsheet) -> pd.DataFrame | None:
+        """
+        Load existing Changes sheet data from the spreadsheet before export starts.
+        
+        Args:
+            spreadsheet: The spreadsheet to load Changes data from
+            
+        Returns:
+            DataFrame with existing changes, or None if not found
+        """
+        try:
+            changes_worksheet = spreadsheet.worksheet("Changes")
+            existing_records = changes_worksheet.get_all_records()
+            if existing_records:
+                existing_changes_data = pd.DataFrame(existing_records)
+                logger.info(f"Pre-loaded {len(existing_changes_data)} existing change records from Google Sheets")
+                return existing_changes_data
+        except gspread.WorksheetNotFound:
+            logger.info("No existing Changes worksheet found in Google Sheets")
+        except Exception as e:
+            logger.warning(f"Could not load existing Changes worksheet: {e}")
+        
+        return None
+
+    def _handle_changes_sheet(self, spreadsheet: gspread.Spreadsheet, changes_df: pd.DataFrame | None, enable_diff_tracking: bool, existing_changes_data: pd.DataFrame | None = None) -> None:
+        """
+        Handle the Changes sheet by preserving historical data and adding new changes.
+        
+        Args:
+            spreadsheet: The spreadsheet to handle changes sheet for
+            changes_df: DataFrame with new changes (if any)
+            enable_diff_tracking: Whether diff tracking is enabled
+            existing_changes_data: Pre-loaded existing changes data (if any)
+        """
+        from datetime import datetime
+        
+        # Use the pre-loaded existing changes data (more reliable than loading during export)
+        
+        # Prepare new changes data
+        if changes_df is not None and not changes_df.empty:
+            # We have new changes to add
+            logger.info(f"Adding {len(changes_df)} new change records to Changes worksheet")
+            new_changes_df = changes_df.copy()
+        elif enable_diff_tracking:
+            # No changes detected - add a "no changes" record
+            logger.info("No changes detected - adding 'no changes' record to Changes worksheet")
+            timestamp = datetime.now().isoformat()
+            new_changes_df = pd.DataFrame([{
+                'Timestamp': timestamp,
+                'Change Type': 'NO_CHANGES',
+                'Event ID': '',
+                'Booking ID': '',
+                'Child Name': '',
+                'Record Type': '',
+                'Field Name': '',
+                'Old Value': '',
+                'New Value': '',
+            }])
+        else:
+            # Diff tracking is disabled
+            new_changes_df = None
+        
+        # Combine existing and new changes
+        if existing_changes_data is not None and new_changes_df is not None:
+            # Append new changes to existing ones
+            combined_changes_df = pd.concat([existing_changes_data, new_changes_df], ignore_index=True)
+            logger.info(f"Combined Changes worksheet will have {len(combined_changes_df)} total records (preserving {len(existing_changes_data)} historical + {len(new_changes_df)} new)")
+        elif new_changes_df is not None:
+            # Only new changes (no existing worksheet)
+            combined_changes_df = new_changes_df
+            logger.info(f"Creating new Changes worksheet with {len(combined_changes_df)} records")
+        elif existing_changes_data is not None:
+            # Only existing changes (no new changes and diff tracking disabled)
+            combined_changes_df = existing_changes_data
+            logger.info(f"Preserving existing Changes worksheet with {len(combined_changes_df)} records")
+        else:
+            # No changes at all
+            combined_changes_df = None
+        
+        # Write the changes worksheet if we have any data
+        if combined_changes_df is not None:
+            self._update_changes_sheet(spreadsheet, combined_changes_df)
+            logger.info(f"Successfully updated Changes worksheet with {len(combined_changes_df)} records")
+
+    def _update_changes_sheet(self, spreadsheet: gspread.Spreadsheet, changes_df: pd.DataFrame) -> None:
+        """
+        Update the Changes worksheet with the provided data (replaces existing content).
+        
+        Args:
+            spreadsheet: The spreadsheet to update
+            changes_df: DataFrame containing all changes data (historical + new)
+        """
+        try:
+            # Try to find existing Changes worksheet
+            changes_worksheet = None
+            try:
+                changes_worksheet = spreadsheet.worksheet("Changes")
+                logger.info("Found existing Changes worksheet - updating")
+            except gspread.WorksheetNotFound:
+                # Create new Changes worksheet with rate limiting
+                logger.info("Creating new Changes worksheet")
+                changes_worksheet = self._rate_limited_add_worksheet(spreadsheet, "Changes", 1000, 20)
+
+            # Convert DataFrame to list of lists for gspread
+            if changes_df.empty:
+                logger.warning("Changes DataFrame is empty - no data to export")
+                return
+
+            # Prepare data for Google Sheets
+            headers = changes_df.columns.tolist()
+            data_rows = changes_df.values.tolist()
+            
+            # Convert all values to strings to avoid type issues
+            processed_rows = []
+            for row in data_rows:
+                processed_row = []
+                for value in row:
+                    if value is None or (isinstance(value, float) and pd.isna(value)):
+                        processed_row.append("")
+                    else:
+                        processed_row.append(str(value))
+                processed_rows.append(processed_row)
+            
+            # Combine headers and data
+            all_rows = [headers] + processed_rows
+
+            # Clear existing content and update with new data using rate-limited calls
+            self._rate_limited_clear_worksheet(changes_worksheet)
+            if all_rows:
+                self._rate_limited_update_worksheet(changes_worksheet, all_rows)
+                logger.info(f"Updated Changes worksheet with {len(data_rows)} change records (plus header)")
+
+        except Exception as e:
+            logger.error(f"Error updating changes sheet: {e}")
+            raise
+
+    def _add_changes_sheet(self, spreadsheet: gspread.Spreadsheet, changes_df: pd.DataFrame) -> None:
         """
         Add or update a Changes worksheet with diff tracking data.
         
@@ -487,8 +630,6 @@ class GoogleSheetsService:
             changes_df: DataFrame containing the changes data
         """
         try:
-            import pandas as pd
-            
             # Try to find existing Changes worksheet
             changes_worksheet = None
             try:

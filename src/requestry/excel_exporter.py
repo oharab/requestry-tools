@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -35,13 +34,16 @@ def export_to_excel(events: list[Event], dry_run: bool = False, enable_diff_trac
         _display_data_summary(events)
         return None
 
-    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-    filename = f"{EXCEL_FILENAME_PREFIX}_{timestamp}{EXCEL_FILE_EXTENSION}"
+    # Use fixed filename like Google Sheets uses fixed title
+    filename = f"{EXCEL_FILENAME_PREFIX}{EXCEL_FILE_EXTENSION}"
     
     # Handle diff tracking
     changes_df = None
     if enable_diff_tracking:
         changes_df = _perform_diff_tracking(events, filename)
+
+    # Read existing Changes sheet before opening writer (if file exists)
+    existing_changes_df = _load_existing_changes_sheet(filename)
 
     with pd.ExcelWriter(filename, engine="openpyxl") as writer:
         for event in events:
@@ -52,6 +54,9 @@ def export_to_excel(events: list[Event], dry_run: bool = False, enable_diff_trac
             records = []
             for booking in event.bookings:
                 for child in booking.children:
+                    # Format phone as string to prevent Excel from converting to scientific notation
+                    phone_formatted = f"'{booking.phone}" if booking.phone else ""
+                    
                     record = {
                         "Event_Date": event.date,
                         "Event_ID": event.event_id,
@@ -64,15 +69,22 @@ def export_to_excel(events: list[Event], dry_run: bool = False, enable_diff_trac
                         "Ticket_Count": booking.tickets,
                         "Address": booking.address,
                         "Email": booking.email,
-                        "Phone": booking.phone,
+                        "Phone": phone_formatted,
                         "Booking_DateTime": booking.booking_date,
                         "Paid_Status": booking.paid_status,
                         "Child_Name": child.name,
                         "Child_DoB": child.date_of_birth,
                         "Special_Requirements": child.special_requirements,
                         "Check_In_Time": child.check_in_time,
-                        **child.attendee_data,
                     }
+                    
+                    # Add attendee data with special formatting for emergency contact details
+                    for key, value in child.attendee_data.items():
+                        # Format emergency contact details as string to prevent phone number conversion
+                        if key == "Emergency contact details (name and phone number)" and value:
+                            record[key] = f"'{value}"
+                        else:
+                            record[key] = value
                     records.append(record)
             
             if not records:
@@ -87,10 +99,8 @@ def export_to_excel(events: list[Event], dry_run: bool = False, enable_diff_trac
                 sheet_name = f"Event_{event.event_id}"
             df.to_excel(writer, sheet_name=sheet_name[:31], index=False)  # Excel sheet names have a 31-char limit
         
-        # Add changes sheet if diff tracking found differences
-        if changes_df is not None and not changes_df.empty:
-            logger.info(f"Adding changes sheet with {len(changes_df)} change records")
-            changes_df.to_excel(writer, sheet_name="Changes", index=False)
+        # Handle changes sheet - preserve historical data and add new changes
+        _handle_changes_sheet(writer, filename, changes_df, enable_diff_tracking, existing_changes_df)
 
     logger.info(f"Successfully exported data to {filename}")
     return filename
@@ -176,6 +186,9 @@ def _display_sample_data(event: Event) -> None:
     records = []
     for booking in event.bookings:
         for child in booking.children:
+            # Format phone as string to prevent Excel from converting to scientific notation
+            phone_formatted = f"'{booking.phone}" if booking.phone else ""
+            
             record = {
                 "Event_Date": event.date,
                 "Event_ID": event.event_id,
@@ -188,15 +201,22 @@ def _display_sample_data(event: Event) -> None:
                 "Ticket_Count": booking.tickets,
                 "Address": booking.address,
                 "Email": booking.email,
-                "Phone": booking.phone,
+                "Phone": phone_formatted,
                 "Booking_DateTime": booking.booking_date,
                 "Paid_Status": booking.paid_status,
                 "Child_Name": child.name,
                 "Child_DoB": child.date_of_birth,
                 "Special_Requirements": child.special_requirements,
                 "Check_In_Time": child.check_in_time,
-                **child.attendee_data,
             }
+            
+            # Add attendee data with special formatting for emergency contact details
+            for key, value in child.attendee_data.items():
+                # Format emergency contact details as string to prevent phone number conversion
+                if key == "Emergency contact details (name and phone number)" and value:
+                    record[key] = f"'{value}"
+                else:
+                    record[key] = value
             records.append(record)
     
     if not records:
@@ -240,9 +260,100 @@ def _display_sample_data(event: Event) -> None:
     print("-" * 80)
 
 
+def _load_existing_changes_sheet(filename: str) -> pd.DataFrame | None:
+    """
+    Load existing Changes sheet from Excel file if it exists.
+    
+    Args:
+        filename: Path to the Excel file
+        
+    Returns:
+        DataFrame with existing changes, or None if not found
+    """
+    from pathlib import Path
+    
+    existing_changes_df = None
+    file_path = Path(filename)
+    if file_path.exists():
+        try:
+            existing_changes_df = pd.read_excel(file_path, sheet_name="Changes")
+            logger.info(f"Loaded {len(existing_changes_df)} existing change records from Excel file")
+        except (ValueError, KeyError):
+            # Changes sheet doesn't exist yet
+            logger.info("No existing Changes sheet found in Excel file")
+        except Exception as e:
+            logger.warning(f"Could not load existing Changes sheet: {e}")
+    else:
+        logger.info("Excel file does not exist yet - no existing changes to load")
+    
+    return existing_changes_df
+
+
+def _handle_changes_sheet(writer: pd.ExcelWriter, filename: str, changes_df: pd.DataFrame | None, enable_diff_tracking: bool, existing_changes_df: pd.DataFrame | None = None) -> None:
+    """
+    Handle the Changes sheet by preserving historical data and adding new changes.
+    
+    Args:
+        writer: Excel writer object
+        filename: Current Excel filename
+        changes_df: DataFrame with new changes (if any)
+        enable_diff_tracking: Whether diff tracking is enabled
+        existing_changes_df: DataFrame with existing changes (if any)
+    """
+    from datetime import datetime
+    
+    # Use the existing_changes_df parameter passed in (already loaded before writer opened)
+    
+    # Prepare new changes data
+    if changes_df is not None and not changes_df.empty:
+        # We have new changes to add
+        logger.info(f"Adding {len(changes_df)} new change records to Changes sheet")
+        new_changes_df = changes_df.copy()
+    elif enable_diff_tracking:
+        # No changes detected - add a "no changes" record
+        logger.info("No changes detected - adding 'no changes' record to Changes sheet")
+        timestamp = datetime.now().isoformat()
+        new_changes_df = pd.DataFrame([{
+            'Timestamp': timestamp,
+            'Change Type': 'NO_CHANGES',
+            'Event ID': '',
+            'Booking ID': '',
+            'Child Name': '',
+            'Record Type': '',
+            'Field Name': '',
+            'Old Value': '',
+            'New Value': '',
+        }])
+    else:
+        # Diff tracking is disabled
+        new_changes_df = None
+    
+    # Combine existing and new changes
+    if existing_changes_df is not None and new_changes_df is not None:
+        # Append new changes to existing ones
+        combined_changes_df = pd.concat([existing_changes_df, new_changes_df], ignore_index=True)
+        logger.info(f"Combined changes sheet will have {len(combined_changes_df)} total records")
+    elif new_changes_df is not None:
+        # Only new changes (no existing sheet)
+        combined_changes_df = new_changes_df
+        logger.info(f"Creating new Changes sheet with {len(combined_changes_df)} records")
+    elif existing_changes_df is not None:
+        # Only existing changes (no new changes and diff tracking disabled)
+        combined_changes_df = existing_changes_df
+        logger.info(f"Preserving existing Changes sheet with {len(combined_changes_df)} records")
+    else:
+        # No changes at all
+        combined_changes_df = None
+    
+    # Write the changes sheet if we have any data
+    if combined_changes_df is not None:
+        combined_changes_df.to_excel(writer, sheet_name="Changes", index=False)
+        logger.info(f"Successfully wrote Changes sheet with {len(combined_changes_df)} records")
+
+
 def _perform_diff_tracking(events: list[Event], current_filename: str) -> pd.DataFrame | None:
     """
-    Perform diff tracking by comparing current events with previous extract.
+    Perform diff tracking by comparing current events with existing Excel file.
     
     Args:
         events: Current events data
@@ -252,9 +363,9 @@ def _perform_diff_tracking(events: list[Event], current_filename: str) -> pd.Dat
         DataFrame with changes if any found, None otherwise
     """
     try:
-        # Find the most recent previous file
-        previous_file = _find_most_recent_file()
-        if not previous_file:
+        # Check if the current file already exists (for comparison)
+        previous_file = Path(current_filename)
+        if not previous_file.exists():
             logger.info("No previous extract found - all records will be treated as new")
             return None
         
@@ -282,25 +393,6 @@ def _perform_diff_tracking(events: list[Event], current_filename: str) -> pd.Dat
         return None
 
 
-def _find_most_recent_file() -> Path | None:
-    """
-    Find the most recent Excel file matching our naming pattern.
-    
-    Returns:
-        Path to the most recent file, or None if no files found
-    """
-    current_dir = Path.cwd()
-    pattern = f"{EXCEL_FILENAME_PREFIX}_*{EXCEL_FILE_EXTENSION}"
-    
-    matching_files = list(current_dir.glob(pattern))
-    if not matching_files:
-        return None
-    
-    # Sort by modification time, most recent first
-    matching_files.sort(key=lambda f: f.stat().st_mtime, reverse=True)
-    
-    return matching_files[0]
-
 
 def _display_diff_summary(events: list[Event]) -> None:
     """
@@ -312,12 +404,15 @@ def _display_diff_summary(events: list[Event]) -> None:
     logger.info("Performing diff analysis for dry-run...")
     
     try:
-        previous_file = _find_most_recent_file()
-        if not previous_file:
+        # Use the fixed filename for comparison
+        fixed_filename = f"{EXCEL_FILENAME_PREFIX}{EXCEL_FILE_EXTENSION}"
+        previous_file = Path(fixed_filename)
+        if not previous_file.exists():
             print("\n" + "="*80)
             print("🔍 DIFF TRACKING SUMMARY")
             print("="*80)
             print("📝 No previous extract found - all records would be marked as NEW")
+            print(f"📋 Looking for file: {fixed_filename}")
             print("="*80)
             return
         
