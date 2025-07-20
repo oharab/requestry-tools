@@ -32,6 +32,7 @@ requestry = "requestry.app:main"
 test = [
     "pytest",
     "pytest-mock",
+    "git-filter-repo",
 ]
 
 [tool.hatch.build.targets.wheel]

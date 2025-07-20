@@ -67,3 +67,6 @@ uv.lock
 # Temporary files
 .tmp/
 tmp/
+
+*credentials.json
+.env

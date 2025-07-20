@@ -5,6 +5,7 @@ build/
 dist/
 wheels/
 *.egg-info
+.coverage
 
 # Virtual environments
 .venv
@@ -16,3 +17,7 @@ wheels/
 *.log
 
 *.html
+
+*credentials.json
+.env
+.coverage
