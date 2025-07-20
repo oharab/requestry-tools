@@ -378,7 +378,7 @@ The diff tracking system implements Change Data Capture (CDC) functionality to d
    - Supports all data types including dates, strings, and numbers
    - Handles null/empty value normalization
 
-4. **Export Integration**: Automatically adds a "Changes" sheet to Excel exports with:
+4. **Export Integration**: Automatically adds a "Changes" sheet to both Excel and Google Sheets exports with:
    - Timestamp of each change
    - Change type (INSERT/UPDATE/DELETE)
    - Record identification details
@@ -416,7 +416,16 @@ The Changes sheet includes columns like:
 - Diff tracking adds minimal overhead to the scraping process
 - Previous file comparison is memory-efficient using pandas
 - Field-level tracking can be disabled for large datasets if needed
-- Only the most recent file is used for comparison (not full history)
+- Only the most recent file/spreadsheet is used for comparison (not full history)
+- Google Sheets comparison downloads only the necessary data for diff analysis
+
+### Google Sheets Integration
+The diff tracking system fully integrates with Google Sheets exports:
+- **Previous Data Detection**: Automatically finds existing spreadsheets by title
+- **Data Download**: Downloads previous data from all worksheets (excluding Changes sheet)
+- **Changes Worksheet**: Creates or updates a dedicated "Changes" worksheet
+- **Version Preservation**: Updates existing spreadsheets to maintain Google Sheets version history
+- **Error Handling**: Graceful fallback if Google Sheets API is unavailable
 
 ## Troubleshooting
 

@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING
 
 from loguru import logger
 
+from .diff_tracker import DataDiffTracker
 from .google_sheets_service import GoogleSheetsService
 
 if TYPE_CHECKING:
@@ -17,10 +18,12 @@ def export_to_google_sheets(
     spreadsheet_title: str = "Requestry_Data",
     credentials_path: str | None = None,
     folder_id: str | None = None,
-    user_impersonate: str | None = None
+    user_impersonate: str | None = None,
+    enable_diff_tracking: bool = True,
+    enable_field_level_tracking: bool = True
 ) -> str | None:
     """
-    Exports the scraped event data to Google Sheets.
+    Exports the scraped event data to Google Sheets with optional diff tracking.
 
     Args:
         events: A list of Event objects to export.
@@ -29,12 +32,16 @@ def export_to_google_sheets(
         credentials_path: Path to service account credentials JSON file.
         folder_id: Google Drive folder ID where the sheet should be created.
         user_impersonate: Email of user to impersonate when creating files.
+        enable_diff_tracking: If True, compare with previous data and track changes.
+        enable_field_level_tracking: If True, track field-level changes.
 
     Returns:
         The URL of the created Google Sheets document, or None if dry_run is True.
     """
     if dry_run:
         logger.info("Dry run enabled. Displaying data summary instead of creating Google Sheets document.")
+        if enable_diff_tracking:
+            _display_google_sheets_diff_summary(events, spreadsheet_title, credentials_path, folder_id, user_impersonate, enable_field_level_tracking)
         _display_data_summary(events)
         return None
 
@@ -62,10 +69,18 @@ def export_to_google_sheets(
             user_impersonate=user_impersonate
         )
 
+        # Handle diff tracking if enabled
+        changes_df = None
+        if enable_diff_tracking:
+            changes_df = _perform_google_sheets_diff_tracking(
+                events, spreadsheet_title, sheets_service, enable_field_level_tracking
+            )
+
         # Create or update spreadsheet
         spreadsheet_url = sheets_service.create_or_update_spreadsheet(
             title=spreadsheet_title,
-            events=events
+            events=events,
+            changes_df=changes_df
         )
 
         logger.info(f"Successfully exported data to Google Sheets: {spreadsheet_url}")
@@ -226,3 +241,165 @@ def _has_default_credentials() -> bool:
         return True
     except Exception:
         return False
+
+
+def _perform_google_sheets_diff_tracking(
+    events: list[Event], 
+    spreadsheet_title: str, 
+    sheets_service: GoogleSheetsService,
+    enable_field_level_tracking: bool
+) -> "pd.DataFrame | None":
+    """
+    Perform diff tracking by comparing current events with previous Google Sheets data.
+    
+    Args:
+        events: Current events data
+        spreadsheet_title: Title of the spreadsheet to compare against
+        sheets_service: Google Sheets service instance
+        enable_field_level_tracking: Whether to track field-level changes
+        
+    Returns:
+        DataFrame with changes if any found, None otherwise
+    """
+    try:
+        import pandas as pd
+        
+        # Find existing spreadsheet
+        existing_spreadsheet = sheets_service.find_existing_spreadsheet(spreadsheet_title)
+        if not existing_spreadsheet:
+            logger.info("No previous Google Sheets data found - all records will be treated as new")
+            return None
+        
+        logger.info(f"Comparing with previous Google Sheets data from: {existing_spreadsheet['name']}")
+        
+        # Download previous data
+        previous_data = sheets_service.download_spreadsheet_data(existing_spreadsheet['id'])
+        if not previous_data:
+            logger.info("No data found in previous spreadsheet")
+            return None
+        
+        # Initialize diff tracker
+        diff_tracker = DataDiffTracker(enable_field_level_tracking=enable_field_level_tracking)
+        
+        # Create a temporary DataFrame from previous data for comparison
+        import tempfile
+        from pathlib import Path
+        
+        with tempfile.NamedTemporaryFile(suffix='.xlsx', delete=False) as temp_file:
+            temp_path = Path(temp_file.name)
+            
+            # Convert previous data to Excel format for comparison
+            previous_df = pd.DataFrame(previous_data)
+            previous_df.to_excel(temp_path, index=False)
+            
+            # Compare extracts
+            changes = diff_tracker.compare_extracts(events, temp_path)
+            
+            # Clean up temp file
+            temp_path.unlink()
+            
+            if not changes:
+                logger.info("No differences detected between current and previous Google Sheets data")
+                return None
+            
+            # Convert changes to DataFrame
+            changes_df = diff_tracker.export_changes_to_dataframe(changes)
+            logger.info(f"Detected {len(changes)} total changes")
+            
+            return changes_df
+        
+    except Exception as e:
+        logger.error(f"Error during Google Sheets diff tracking: {e}")
+        logger.debug("Continuing without diff tracking")
+        return None
+
+
+def _display_google_sheets_diff_summary(
+    events: list[Event],
+    spreadsheet_title: str,
+    credentials_path: str | None,
+    folder_id: str | None,
+    user_impersonate: str | None,
+    enable_field_level_tracking: bool
+) -> None:
+    """
+    Display diff tracking summary for Google Sheets in dry-run mode.
+    
+    Args:
+        events: Current events data
+        spreadsheet_title: Title of the spreadsheet
+        credentials_path: Path to credentials
+        folder_id: Google Drive folder ID
+        user_impersonate: User to impersonate
+        enable_field_level_tracking: Whether field-level tracking is enabled
+    """
+    logger.info("Performing Google Sheets diff analysis for dry-run...")
+    
+    try:
+        # Initialize Google Sheets service
+        sheets_service = GoogleSheetsService(
+            credentials_path=credentials_path,
+            folder_id=folder_id,
+            user_impersonate=user_impersonate
+        )
+        
+        # Find existing spreadsheet
+        existing_spreadsheet = sheets_service.find_existing_spreadsheet(spreadsheet_title)
+        
+        print("\n" + "="*80)
+        print("🔍 GOOGLE SHEETS DIFF TRACKING SUMMARY")
+        print("="*80)
+        
+        if not existing_spreadsheet:
+            print("📝 No previous Google Sheets found - all records would be marked as NEW")
+            print(f"📋 Looking for spreadsheet with title: {spreadsheet_title}")
+            print("="*80)
+            return
+        
+        print(f"📂 Previous spreadsheet: {existing_spreadsheet['name']}")
+        print(f"🆔 Spreadsheet ID: {existing_spreadsheet['id']}")
+        
+        # Perform diff tracking
+        changes_df = _perform_google_sheets_diff_tracking(
+            events, spreadsheet_title, sheets_service, enable_field_level_tracking
+        )
+        
+        if changes_df is not None and not changes_df.empty:
+            print(f"📊 Total changes detected: {len(changes_df)}")
+            
+            # Count changes by type
+            change_counts = changes_df['Change Type'].value_counts().to_dict()
+            
+            print(f"\n📈 CHANGE BREAKDOWN:")
+            for change_type, count in change_counts.items():
+                print(f"   • {change_type}: {count} records")
+            
+            # Show sample changes
+            print(f"\n📋 SAMPLE CHANGES (first 5):")
+            sample_changes = changes_df.head(5)
+            for i, (_, change) in enumerate(sample_changes.iterrows(), 1):
+                record_info = f"Event:{change['Event ID']}/Booking:{change['Booking ID']}"
+                if change['Child Name']:
+                    record_info += f"/Child:{change['Child Name']}"
+                
+                print(f"   {i}. {change['Change Type']}: {record_info}")
+                if change['Field Name']:
+                    print(f"      • {change['Field Name']}: '{change['Old Value']}' → '{change['New Value']}'")
+            
+            if len(changes_df) > 5:
+                print(f"   ... and {len(changes_df) - 5} more changes")
+            
+            print(f"\n📄 Changes would be added to 'Changes' worksheet")
+                
+        else:
+            print("✅ No changes detected - data is identical to previous Google Sheets")
+        
+        print("="*80)
+        
+    except Exception as e:
+        logger.error(f"Error during Google Sheets diff analysis: {e}")
+        print("\n" + "="*80)
+        print("🔍 GOOGLE SHEETS DIFF TRACKING SUMMARY")
+        print("="*80)
+        print(f"❌ Error during diff analysis: {e}")
+        print("="*80)

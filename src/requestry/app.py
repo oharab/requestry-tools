@@ -142,8 +142,13 @@ def _export_events(events, dry_run: bool, use_google_sheets: bool, sheets_title:
     """
     if use_google_sheets:
         logger.info("Exporting to Google Sheets")
-        # TODO: Add diff tracking support to Google Sheets exporter
-        spreadsheet_url = export_to_google_sheets(events, dry_run, sheets_title)
+        spreadsheet_url = export_to_google_sheets(
+            events, 
+            dry_run, 
+            sheets_title,
+            enable_diff_tracking=enable_diff_tracking,
+            enable_field_level_tracking=enable_field_level_tracking
+        )
         if spreadsheet_url:
             logger.info(f"Google Sheets URL: {spreadsheet_url}")
     else:

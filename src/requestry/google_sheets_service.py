@@ -83,13 +83,14 @@ class GoogleSheetsService:
             logger.error(f"Failed to authenticate with Google Sheets: {e}")
             raise
 
-    def create_or_update_spreadsheet(self, title: str, events: list[Event]) -> str:
+    def create_or_update_spreadsheet(self, title: str, events: list[Event], changes_df: "pd.DataFrame | None" = None) -> str:
         """
         Create a new spreadsheet or update an existing one with versioning.
 
         Args:
             title: The base title for the spreadsheet.
             events: List of events to export.
+            changes_df: DataFrame with changes to add as a separate sheet.
 
         Returns:
             The URL of the created/updated spreadsheet.
@@ -112,6 +113,11 @@ class GoogleSheetsService:
 
             # Export data to the spreadsheet
             self._export_events_to_spreadsheet(spreadsheet, events)
+            
+            # Add changes sheet if we have changes data
+            if changes_df is not None and not changes_df.empty:
+                logger.info(f"Adding changes sheet with {len(changes_df)} change records")
+                self._add_changes_sheet(spreadsheet, changes_df)
             
             logger.info(f"Successfully created/updated spreadsheet: {spreadsheet.url}")
             return spreadsheet.url
@@ -381,3 +387,113 @@ class GoogleSheetsService:
         except Exception as e:
             logger.error(f"Could not get service account email: {e}")
             return "unknown@serviceaccount.com"
+
+    def find_existing_spreadsheet(self, base_title: str) -> dict[str, str] | None:
+        """
+        Find an existing spreadsheet by base title.
+        
+        Args:
+            base_title: The base title to search for
+            
+        Returns:
+            Dictionary with spreadsheet info or None if not found
+        """
+        try:
+            existing_sheets = self._find_existing_sheets(base_title)
+            if existing_sheets:
+                sheet = existing_sheets[0]  # Get the first match
+                return {
+                    'id': sheet.id,
+                    'name': sheet.title,
+                    'url': sheet.url
+                }
+            return None
+        except Exception as e:
+            logger.error(f"Error finding existing spreadsheet: {e}")
+            return None
+
+    def download_spreadsheet_data(self, spreadsheet_id: str) -> list[dict[str, Any]] | None:
+        """
+        Download all data from a spreadsheet for comparison.
+        
+        Args:
+            spreadsheet_id: The ID of the spreadsheet to download
+            
+        Returns:
+            List of records as dictionaries, or None if error
+        """
+        try:
+            spreadsheet = self.client.open_by_key(spreadsheet_id)
+            all_records = []
+            
+            # Combine data from all worksheets except the Changes sheet
+            for worksheet in spreadsheet.worksheets():
+                if worksheet.title.lower() == 'changes':
+                    continue  # Skip the changes sheet for comparison
+                
+                try:
+                    records = worksheet.get_all_records()
+                    all_records.extend(records)
+                except Exception as e:
+                    logger.warning(f"Could not read worksheet '{worksheet.title}': {e}")
+                    continue
+            
+            logger.info(f"Downloaded {len(all_records)} records from spreadsheet for comparison")
+            return all_records
+            
+        except Exception as e:
+            logger.error(f"Error downloading spreadsheet data: {e}")
+            return None
+
+    def _add_changes_sheet(self, spreadsheet: gspread.Spreadsheet, changes_df: "pd.DataFrame") -> None:
+        """
+        Add or update a Changes worksheet with diff tracking data.
+        
+        Args:
+            spreadsheet: The spreadsheet to add the changes sheet to
+            changes_df: DataFrame containing the changes data
+        """
+        try:
+            import pandas as pd
+            
+            # Try to find existing Changes worksheet
+            changes_worksheet = None
+            try:
+                changes_worksheet = spreadsheet.worksheet("Changes")
+                logger.info("Found existing Changes worksheet - updating")
+            except gspread.WorksheetNotFound:
+                # Create new Changes worksheet
+                logger.info("Creating new Changes worksheet")
+                changes_worksheet = spreadsheet.add_worksheet(title="Changes", rows=1000, cols=20)
+
+            # Convert DataFrame to list of lists for gspread
+            if changes_df.empty:
+                logger.warning("Changes DataFrame is empty - no data to export")
+                return
+
+            # Prepare data for upload
+            headers = changes_df.columns.tolist()
+            data_rows = []
+            
+            for _, row in changes_df.iterrows():
+                # Convert all values to strings and handle NaN/None
+                row_data = []
+                for value in row:
+                    if pd.isna(value) or value is None:
+                        row_data.append("")
+                    else:
+                        row_data.append(str(value))
+                data_rows.append(row_data)
+
+            # Combine headers and data
+            all_rows = [headers] + data_rows
+
+            # Clear existing content and update with new data
+            changes_worksheet.clear()
+            if all_rows:
+                changes_worksheet.update(all_rows, value_input_option='USER_ENTERED')
+                logger.info(f"Updated Changes worksheet with {len(data_rows)} change records (plus header)")
+
+        except Exception as e:
+            logger.error(f"Error adding changes sheet: {e}")
+            raise
