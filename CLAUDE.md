@@ -33,6 +33,17 @@ The parser module contains the core HTML parsing logic:
 - Exponential backoff retry logic using tenacity for robust error handling
 - CSRF token extraction and validation for secure authentication
 
+### Diff Tracking System (diff_tracker.py)
+The diff tracking module implements Change Data Capture (CDC) functionality:
+- **DataDiffTracker**: Main class for comparing data extracts and detecting changes
+- **RecordKey**: Composite key for uniquely identifying records (event_id, booking_id, child_name)
+- **ChangeRecord**: Represents detected changes with field-level details
+- **ChangeType**: Enum for INSERT, UPDATE, DELETE operations
+- Compares current extracts with previous Excel files automatically
+- Tracks field-level changes for detailed audit trails
+- Exports changes to a dedicated "Changes" sheet in Excel outputs
+- Configurable field-level tracking and comprehensive error handling
+
 ## Common Development Commands
 
 ```bash
@@ -77,6 +88,11 @@ uv run requestry --google-sheets --event-id 48144 --workers 6
 
 # Combine options for testing
 uv run requestry --event-id 48139 --dry-run --log-level DEBUG --workers 3
+
+# Diff tracking options
+uv run requestry --dry-run  # Shows diff summary if previous extract exists
+uv run requestry --disable-diff-tracking  # Disable change detection
+uv run requestry --disable-field-level-tracking  # Only track record-level changes
 ```
 
 ## Key Technical Details
@@ -151,6 +167,10 @@ GOOGLE_DRIVE_FOLDER_ID=your_drive_folder_id
 GOOGLE_SHEETS_TITLE=Requestry_Data
 GOOGLE_USER_IMPERSONATE=user@domain.com
 GOOGLE_CLOUD_PROJECT=your-project-id
+
+# Diff tracking configuration (optional)
+ENABLE_DIFF_TRACKING=true  # Enable/disable diff tracking (default: true)
+ENABLE_FIELD_LEVEL_TRACKING=true  # Enable field-level change tracking (default: true)
 ```
 
 ### Command Line Options
@@ -159,6 +179,8 @@ GOOGLE_CLOUD_PROJECT=your-project-id
 - `--dry-run`: Display data summary instead of creating Excel file
 - `--google-sheets`: Export to Google Sheets instead of Excel
 - `--log-level LEVEL`: Set logging level (DEBUG, INFO, WARNING, ERROR, CRITICAL)
+- `--disable-diff-tracking`: Disable change detection and diff tracking
+- `--disable-field-level-tracking`: Only track record-level changes (not field-level)
 
 ## Google Sheets Integration
 
@@ -335,6 +357,66 @@ gcloud scheduler jobs logs read requestry-morning --location=europe-west2 --limi
 - Monitor Google Sheets quota usage
 - Track Cloud Run error rates and latency
 - Set up Slack/email notifications for scheduler failures
+
+## Diff Tracking and Change Detection
+
+### Overview
+The diff tracking system implements Change Data Capture (CDC) functionality to detect and track differences between successive data extracts. This is essential for ETL workflows where you need to identify what has changed between runs.
+
+### How It Works
+1. **Record Identification**: Each record is uniquely identified by a composite key: `(event_id, booking_id, child_name)`
+   - Booking-level records: `(event_id, booking_id, null)`
+   - Child-level records: `(event_id, booking_id, child_name)`
+
+2. **Change Detection**: Compares current extract with the most recent previous Excel file:
+   - **INSERT**: New records not present in previous extract
+   - **UPDATE**: Existing records with field-level changes
+   - **DELETE**: Records present in previous extract but missing in current
+
+3. **Field-Level Tracking**: When enabled, tracks specific field changes:
+   - Old value → New value mapping for each changed field
+   - Supports all data types including dates, strings, and numbers
+   - Handles null/empty value normalization
+
+4. **Export Integration**: Automatically adds a "Changes" sheet to Excel exports with:
+   - Timestamp of each change
+   - Change type (INSERT/UPDATE/DELETE)
+   - Record identification details
+   - Field-by-field change details (if enabled)
+
+### Configuration Options
+```bash
+# Environment variables
+ENABLE_DIFF_TRACKING=true  # Default: true
+ENABLE_FIELD_LEVEL_TRACKING=true  # Default: true
+
+# Command line options
+--disable-diff-tracking  # Turn off all change detection
+--disable-field-level-tracking  # Only track record-level changes
+--dry-run  # Shows diff summary without creating files
+```
+
+### Use Cases
+- **Data Auditing**: Track when customer information changes
+- **Compliance**: Maintain audit trails for regulatory requirements
+- **Monitoring**: Identify unexpected data changes or system issues
+- **Analytics**: Understand data evolution patterns over time
+- **Debugging**: Investigate data discrepancies between runs
+
+### Example Output
+The Changes sheet includes columns like:
+- `Timestamp`: When the change was detected
+- `Change Type`: INSERT, UPDATE, or DELETE
+- `Event ID`, `Booking ID`, `Child Name`: Record identification
+- `Record Type`: "Booking" or "Child"
+- `Field Name`: Which field changed (for UPDATEs)
+- `Old Value`, `New Value`: Before and after values
+
+### Performance Considerations
+- Diff tracking adds minimal overhead to the scraping process
+- Previous file comparison is memory-efficient using pandas
+- Field-level tracking can be disabled for large datasets if needed
+- Only the most recent file is used for comparison (not full history)
 
 ## Troubleshooting
 

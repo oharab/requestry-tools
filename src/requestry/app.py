@@ -56,6 +56,16 @@ def main() -> None:
         default="Requestry_Data",
         help="Base title for Google Sheets document (default: Requestry_Data).",
     )
+    parser.add_argument(
+        "--disable-diff-tracking",
+        action="store_true",
+        help="Disable diff tracking and changes detection.",
+    )
+    parser.add_argument(
+        "--disable-field-level-tracking",
+        action="store_true",
+        help="Disable field-level change tracking (only track record-level changes).",
+    )
     args = parser.parse_args()
 
     configure_logger(args.log_level)
@@ -73,22 +83,33 @@ def main() -> None:
         if args.google_sheets:
             validate_google_sheets_config()
         
+        # Determine diff tracking settings
+        enable_diff_tracking = not args.disable_diff_tracking
+        enable_field_level_tracking = not args.disable_field_level_tracking
+        
         # Use async scraper for better performance
         if args.workers > 1:
             logger.info(f"Using async scraper with {args.workers} concurrent workers")
-            asyncio.run(run_async_scraper(args.workers, args.event_id, args.dry_run, args.google_sheets, args.sheets_title))
+            asyncio.run(run_async_scraper(
+                args.workers, args.event_id, args.dry_run, args.google_sheets, 
+                args.sheets_title, enable_diff_tracking, enable_field_level_tracking
+            ))
         else:
             logger.info("Using synchronous scraper (workers=1)")
             with ScraperService() as service:
                 events = run_scraper(service, event_id=args.event_id)
-                _export_events(events, args.dry_run, args.google_sheets, args.sheets_title)
+                _export_events(
+                    events, args.dry_run, args.google_sheets, args.sheets_title,
+                    enable_diff_tracking, enable_field_level_tracking
+                )
     except Exception as e:
         logger.exception(f"An unexpected error occurred: {e}")
         CloudErrorHandler.handle_error_with_context(e, "main application")
         raise
 
 
-async def run_async_scraper(workers: int, event_id: int | None, dry_run: bool, use_google_sheets: bool, sheets_title: str) -> None:
+async def run_async_scraper(workers: int, event_id: int | None, dry_run: bool, use_google_sheets: bool, 
+                           sheets_title: str, enable_diff_tracking: bool, enable_field_level_tracking: bool) -> None:
     """
     Run the async scraper with the specified number of workers.
     
@@ -98,13 +119,16 @@ async def run_async_scraper(workers: int, event_id: int | None, dry_run: bool, u
         dry_run: Whether to run in dry-run mode.
         use_google_sheets: Whether to export to Google Sheets.
         sheets_title: Base title for Google Sheets document.
+        enable_diff_tracking: Whether to enable diff tracking.
+        enable_field_level_tracking: Whether to enable field-level change tracking.
     """
     async with AsyncScraperService(max_concurrent_requests=workers) as service:
         events = await run_scraper_async(service, event_id=event_id)
-        _export_events(events, dry_run, use_google_sheets, sheets_title)
+        _export_events(events, dry_run, use_google_sheets, sheets_title, enable_diff_tracking, enable_field_level_tracking)
 
 
-def _export_events(events, dry_run: bool, use_google_sheets: bool, sheets_title: str) -> None:
+def _export_events(events, dry_run: bool, use_google_sheets: bool, sheets_title: str, 
+                  enable_diff_tracking: bool, enable_field_level_tracking: bool) -> None:
     """
     Export events to either Excel or Google Sheets.
     
@@ -113,15 +137,18 @@ def _export_events(events, dry_run: bool, use_google_sheets: bool, sheets_title:
         dry_run: Whether to run in dry-run mode.
         use_google_sheets: Whether to export to Google Sheets.
         sheets_title: Base title for Google Sheets document.
+        enable_diff_tracking: Whether to enable diff tracking.
+        enable_field_level_tracking: Whether to enable field-level change tracking.
     """
     if use_google_sheets:
         logger.info("Exporting to Google Sheets")
+        # TODO: Add diff tracking support to Google Sheets exporter
         spreadsheet_url = export_to_google_sheets(events, dry_run, sheets_title)
         if spreadsheet_url:
             logger.info(f"Google Sheets URL: {spreadsheet_url}")
     else:
         logger.info("Exporting to Excel")
-        export_to_excel(events, dry_run)
+        export_to_excel(events, dry_run, enable_diff_tracking)
 
 if __name__ == "__main__":
     main()

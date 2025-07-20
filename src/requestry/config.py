@@ -38,3 +38,7 @@ REQUEST_DELAY_SECONDS: Final[int] = 2
 GOOGLE_SHEETS_CREDENTIALS_PATH: Final[str] = os.getenv("GOOGLE_SHEETS_CREDENTIALS_PATH", "")
 GOOGLE_DRIVE_FOLDER_ID: Final[str] = os.getenv("GOOGLE_DRIVE_FOLDER_ID", "")
 GOOGLE_SHEETS_TITLE: Final[str] = os.getenv("GOOGLE_SHEETS_TITLE", "Requestry_Data")
+
+# Diff tracking settings
+ENABLE_DIFF_TRACKING: Final[bool] = os.getenv("ENABLE_DIFF_TRACKING", "true").lower() in ("true", "1", "yes")
+ENABLE_FIELD_LEVEL_TRACKING: Final[bool] = os.getenv("ENABLE_FIELD_LEVEL_TRACKING", "true").lower() in ("true", "1", "yes")

@@ -1,33 +1,47 @@
 from __future__ import annotations
 
 from datetime import datetime
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pandas as pd
 from loguru import logger
 
 from .config import EXCEL_FILENAME_PREFIX, EXCEL_FILE_EXTENSION
+from .diff_tracker import DataDiffTracker
 
 if TYPE_CHECKING:
     from .models import Event
 
-def export_to_excel(events: list[Event], dry_run: bool = False) -> None:
+def export_to_excel(events: list[Event], dry_run: bool = False, enable_diff_tracking: bool = True) -> str | None:
     """
-    Exports the scraped event data to an Excel file.
+    Exports the scraped event data to an Excel file with optional diff tracking.
 
-    Each event is saved in a separate sheet.
+    Each event is saved in a separate sheet. If diff tracking is enabled and a previous
+    file exists, a "Changes" sheet will be added with detected differences.
 
     Args:
         events: A list of Event objects to export.
         dry_run: If True, the Excel file will not be written.
+        enable_diff_tracking: If True, compare with previous extract and track changes.
+
+    Returns:
+        Path to the created file, or None if dry_run is True.
     """
     if dry_run:
         logger.info("Dry run enabled. Displaying data summary instead of creating Excel file.")
+        if enable_diff_tracking:
+            _display_diff_summary(events)
         _display_data_summary(events)
-        return
+        return None
 
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     filename = f"{EXCEL_FILENAME_PREFIX}_{timestamp}{EXCEL_FILE_EXTENSION}"
+    
+    # Handle diff tracking
+    changes_df = None
+    if enable_diff_tracking:
+        changes_df = _perform_diff_tracking(events, filename)
 
     with pd.ExcelWriter(filename, engine="openpyxl") as writer:
         for event in events:
@@ -72,8 +86,14 @@ def export_to_excel(events: list[Event], dry_run: bool = False) -> None:
             else:
                 sheet_name = f"Event_{event.event_id}"
             df.to_excel(writer, sheet_name=sheet_name[:31], index=False)  # Excel sheet names have a 31-char limit
+        
+        # Add changes sheet if diff tracking found differences
+        if changes_df is not None and not changes_df.empty:
+            logger.info(f"Adding changes sheet with {len(changes_df)} change records")
+            changes_df.to_excel(writer, sheet_name="Changes", index=False)
 
     logger.info(f"Successfully exported data to {filename}")
+    return filename
 
 
 def _display_data_summary(events: list[Event]) -> None:
@@ -218,3 +238,133 @@ def _display_sample_data(event: Event) -> None:
     print(f"   • Unique Children: {unique_children}")
     
     print("-" * 80)
+
+
+def _perform_diff_tracking(events: list[Event], current_filename: str) -> pd.DataFrame | None:
+    """
+    Perform diff tracking by comparing current events with previous extract.
+    
+    Args:
+        events: Current events data
+        current_filename: Name of the file being created
+        
+    Returns:
+        DataFrame with changes if any found, None otherwise
+    """
+    try:
+        # Find the most recent previous file
+        previous_file = _find_most_recent_file()
+        if not previous_file:
+            logger.info("No previous extract found - all records will be treated as new")
+            return None
+        
+        logger.info(f"Comparing with previous extract: {previous_file}")
+        
+        # Initialize diff tracker
+        diff_tracker = DataDiffTracker(enable_field_level_tracking=True)
+        
+        # Compare extracts
+        changes = diff_tracker.compare_extracts(events, previous_file)
+        
+        if not changes:
+            logger.info("No differences detected between current and previous extract")
+            return None
+        
+        # Convert changes to DataFrame
+        changes_df = diff_tracker.export_changes_to_dataframe(changes)
+        logger.info(f"Detected {len(changes)} total changes")
+        
+        return changes_df
+        
+    except Exception as e:
+        logger.error(f"Error during diff tracking: {e}")
+        logger.debug("Continuing without diff tracking")
+        return None
+
+
+def _find_most_recent_file() -> Path | None:
+    """
+    Find the most recent Excel file matching our naming pattern.
+    
+    Returns:
+        Path to the most recent file, or None if no files found
+    """
+    current_dir = Path.cwd()
+    pattern = f"{EXCEL_FILENAME_PREFIX}_*{EXCEL_FILE_EXTENSION}"
+    
+    matching_files = list(current_dir.glob(pattern))
+    if not matching_files:
+        return None
+    
+    # Sort by modification time, most recent first
+    matching_files.sort(key=lambda f: f.stat().st_mtime, reverse=True)
+    
+    return matching_files[0]
+
+
+def _display_diff_summary(events: list[Event]) -> None:
+    """
+    Display diff tracking summary in dry-run mode.
+    
+    Args:
+        events: Current events data
+    """
+    logger.info("Performing diff analysis for dry-run...")
+    
+    try:
+        previous_file = _find_most_recent_file()
+        if not previous_file:
+            print("\n" + "="*80)
+            print("🔍 DIFF TRACKING SUMMARY")
+            print("="*80)
+            print("📝 No previous extract found - all records would be marked as NEW")
+            print("="*80)
+            return
+        
+        diff_tracker = DataDiffTracker(enable_field_level_tracking=True)
+        changes = diff_tracker.compare_extracts(events, previous_file)
+        
+        print("\n" + "="*80)
+        print("🔍 DIFF TRACKING SUMMARY")
+        print("="*80)
+        print(f"📂 Previous extract: {previous_file.name}")
+        print(f"📊 Total changes detected: {len(changes)}")
+        
+        if changes:
+            # Count changes by type
+            change_counts = {}
+            for change in changes:
+                change_type = change.change_type.value
+                change_counts[change_type] = change_counts.get(change_type, 0) + 1
+            
+            print(f"\n📈 CHANGE BREAKDOWN:")
+            for change_type, count in change_counts.items():
+                print(f"   • {change_type}: {count} records")
+            
+            # Show some example changes
+            print(f"\n📋 SAMPLE CHANGES (first 5):")
+            for i, change in enumerate(changes[:5], 1):
+                print(f"   {i}. {change.change_type.value}: {change.record_key}")
+                if change.field_changes:
+                    field_count = len(change.field_changes)
+                    if field_count <= 3:
+                        for field, (old, new) in change.field_changes.items():
+                            print(f"      • {field}: '{old}' → '{new}'")
+                    else:
+                        print(f"      • {field_count} fields changed")
+            
+            if len(changes) > 5:
+                print(f"   ... and {len(changes) - 5} more changes")
+                
+        else:
+            print("✅ No changes detected - data is identical to previous extract")
+        
+        print("="*80)
+        
+    except Exception as e:
+        logger.error(f"Error during diff analysis: {e}")
+        print("\n" + "="*80)
+        print("🔍 DIFF TRACKING SUMMARY")
+        print("="*80)
+        print(f"❌ Error during diff analysis: {e}")
+        print("="*80)
