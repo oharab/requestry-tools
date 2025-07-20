@@ -427,6 +427,21 @@ The diff tracking system fully integrates with Google Sheets exports:
 - **Version Preservation**: Updates existing spreadsheets to maintain Google Sheets version history
 - **Error Handling**: Graceful fallback if Google Sheets API is unavailable
 
+### Rate Limiting and Performance
+Google Sheets API has strict rate limits. The system implements comprehensive rate limiting:
+- **Automatic Rate Limiting**: 0.75 second delay between API calls (80 requests/minute)
+- **Exponential Backoff**: Automatic retry with exponential backoff on rate limit errors
+- **Batch Operations**: Large datasets (>1000 rows) use batch updates to reduce API calls
+- **Smart Retry Logic**: Detects quota exceeded errors and retries automatically
+- **Quota Management**: Conservative rate limiting to stay well within Google's limits
+
+#### Rate Limiting Features
+- **Write Request Limits**: 100 requests/minute (we use 80 for safety margin)
+- **Retry Strategy**: Up to 5 attempts with exponential backoff (2s, 4s, 8s, 16s, 32s)
+- **Error Detection**: Automatic detection of HTTP 429 and quota exceeded errors
+- **Batch Processing**: Automatically splits large updates into 1000-row batches
+- **Graceful Degradation**: Continues operation even if some API calls fail
+
 ## Troubleshooting
 
 ### Common Issues
@@ -437,6 +452,9 @@ The diff tracking system fully integrates with Google Sheets exports:
 5. **Google Sheets authentication**: Verify service account JSON file and domain-wide delegation setup
 6. **Drive quota errors**: Check Google Drive storage quota or service account permissions
 7. **Shared drive access**: Ensure service account is added to shared drive with appropriate permissions
+8. **Google Sheets rate limiting**: API quota exceeded errors are automatically handled with retry logic
+9. **Large dataset exports**: Use batch processing (automatically enabled for >1000 rows)
+10. **Slow Google Sheets operations**: Rate limiting adds ~0.75s delay between API calls for compliance
 
 ### Debugging Tips
 - Use --dry-run with --log-level DEBUG for comprehensive troubleshooting

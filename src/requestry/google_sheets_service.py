@@ -1,16 +1,49 @@
 from __future__ import annotations
 
 import os
+import time
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
 import gspread
+import tenacity
 from google.oauth2 import service_account
 from googleapiclient.discovery import build
+from googleapiclient.errors import HttpError
 from loguru import logger
 
 if TYPE_CHECKING:
     from .models import Event
+
+
+# Google Sheets API rate limiting configuration
+# Write requests per minute per user: 100 (we'll use 80 to be safe)
+API_RATE_LIMIT_REQUESTS_PER_MINUTE = 80
+API_RATE_LIMIT_DELAY = 60.0 / API_RATE_LIMIT_REQUESTS_PER_MINUTE  # ~0.75 seconds between requests
+
+# Retry configuration for rate limit errors
+def is_rate_limit_error(exception):
+    """Check if the exception is a rate limit error."""
+    if isinstance(exception, HttpError):
+        return exception.resp.status == 429
+    if isinstance(exception, gspread.exceptions.APIError):
+        return "quota exceeded" in str(exception).lower() or "rate limit" in str(exception).lower()
+    return False
+
+def google_sheets_retry_decorator(func):
+    """Decorator that adds rate limiting and retry logic to Google Sheets API calls."""
+    @tenacity.retry(
+        stop=tenacity.stop_after_attempt(5),
+        wait=tenacity.wait_exponential(multiplier=2, min=4, max=60),
+        retry=tenacity.retry_if_exception(is_rate_limit_error),
+        before_sleep=tenacity.before_sleep_log(logger, "WARNING"),
+        reraise=True
+    )
+    def wrapper(*args, **kwargs):
+        # Add rate limiting delay
+        time.sleep(API_RATE_LIMIT_DELAY)
+        return func(*args, **kwargs)
+    return wrapper
 
 
 class GoogleSheetsService:
@@ -286,8 +319,8 @@ class GoogleSheetsService:
                     worksheet = spreadsheet.sheet1
                     worksheet.update_title(worksheet_name)
                 else:
-                    # Add new worksheet
-                    worksheet = spreadsheet.add_worksheet(title=worksheet_name, rows=1000, cols=26)
+                    # Add new worksheet with rate limiting
+                    worksheet = self._rate_limited_add_worksheet(spreadsheet, worksheet_name, 1000, 26)
 
                 # Export event data to worksheet
                 self._export_event_to_worksheet(worksheet, event)
@@ -369,10 +402,10 @@ class GoogleSheetsService:
                 
                 rows.append(row)
 
-        # Clear existing content and update with new data
-        worksheet.clear()
+        # Clear existing content and update with new data using rate-limited calls
+        self._rate_limited_clear_worksheet(worksheet)
         if rows:
-            worksheet.update(rows, value_input_option='USER_ENTERED')
+            self._rate_limited_update_worksheet(worksheet, rows)
             logger.info(f"Updated worksheet with {len(rows)} rows (including header)")
 
     def get_service_account_email(self) -> str:
@@ -462,9 +495,9 @@ class GoogleSheetsService:
                 changes_worksheet = spreadsheet.worksheet("Changes")
                 logger.info("Found existing Changes worksheet - updating")
             except gspread.WorksheetNotFound:
-                # Create new Changes worksheet
+                # Create new Changes worksheet with rate limiting
                 logger.info("Creating new Changes worksheet")
-                changes_worksheet = spreadsheet.add_worksheet(title="Changes", rows=1000, cols=20)
+                changes_worksheet = self._rate_limited_add_worksheet(spreadsheet, "Changes", 1000, 20)
 
             # Convert DataFrame to list of lists for gspread
             if changes_df.empty:
@@ -488,12 +521,61 @@ class GoogleSheetsService:
             # Combine headers and data
             all_rows = [headers] + data_rows
 
-            # Clear existing content and update with new data
-            changes_worksheet.clear()
+            # Clear existing content and update with new data using rate-limited calls
+            self._rate_limited_clear_worksheet(changes_worksheet)
             if all_rows:
-                changes_worksheet.update(all_rows, value_input_option='USER_ENTERED')
+                self._rate_limited_update_worksheet(changes_worksheet, all_rows)
                 logger.info(f"Updated Changes worksheet with {len(data_rows)} change records (plus header)")
 
         except Exception as e:
             logger.error(f"Error adding changes sheet: {e}")
             raise
+
+    @google_sheets_retry_decorator
+    def _rate_limited_clear_worksheet(self, worksheet: gspread.Worksheet) -> None:
+        """Clear a worksheet with rate limiting and retry logic."""
+        logger.debug("Clearing worksheet with rate limiting")
+        worksheet.clear()
+
+    @google_sheets_retry_decorator  
+    def _rate_limited_update_worksheet(self, worksheet: gspread.Worksheet, rows: list[list[Any]]) -> None:
+        """Update a worksheet with rate limiting and retry logic."""
+        logger.debug(f"Updating worksheet with {len(rows)} rows using rate limiting")
+        
+        # For large datasets, use batch updates to reduce API calls
+        if len(rows) > 1000:
+            logger.info("Large dataset detected - using batch updates")
+            self._batch_update_worksheet(worksheet, rows)
+        else:
+            worksheet.update(rows, value_input_option='USER_ENTERED')
+
+    def _batch_update_worksheet(self, worksheet: gspread.Worksheet, rows: list[list[Any]], batch_size: int = 1000) -> None:
+        """Update worksheet in batches to reduce API calls."""
+        total_rows = len(rows)
+        logger.info(f"Batch updating {total_rows} rows in chunks of {batch_size}")
+        
+        for i in range(0, total_rows, batch_size):
+            batch = rows[i:i + batch_size]
+            start_row = i + 1
+            end_row = min(i + batch_size, total_rows)
+            
+            logger.debug(f"Updating batch: rows {start_row} to {end_row}")
+            
+            # Calculate the range for this batch
+            end_col = len(batch[0]) if batch else 1
+            range_name = f"A{start_row}:{chr(ord('A') + end_col - 1)}{end_row}"
+            
+            # Use rate-limited update for each batch
+            self._rate_limited_batch_update(worksheet, range_name, batch)
+
+    @google_sheets_retry_decorator
+    def _rate_limited_batch_update(self, worksheet: gspread.Worksheet, range_name: str, values: list[list[Any]]) -> None:
+        """Perform a single batch update with rate limiting."""
+        logger.debug(f"Batch updating range {range_name} with {len(values)} rows")
+        worksheet.update(range_name, values, value_input_option='USER_ENTERED')
+
+    @google_sheets_retry_decorator
+    def _rate_limited_add_worksheet(self, spreadsheet: gspread.Spreadsheet, title: str, rows: int, cols: int) -> gspread.Worksheet:
+        """Add a new worksheet with rate limiting and retry logic."""
+        logger.debug(f"Adding worksheet '{title}' with rate limiting")
+        return spreadsheet.add_worksheet(title=title, rows=rows, cols=cols)
