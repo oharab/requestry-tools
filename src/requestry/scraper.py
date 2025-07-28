@@ -62,7 +62,7 @@ def run_scraper(service: ScraperService, event_id: int | None = None) -> list[Ev
                 booking_soup = service.get_page(booking_details_url)
                 parse_booking_details(booking_soup, booking)
                 event.bookings.append(booking)
-    
+
     logger.info("Scraping complete.")
     return events
 
@@ -84,12 +84,12 @@ def _get_all_events(service: ScraperService) -> list[Event]:
         logger.info(f"Fetching events from page {page_num}...")
         params: dict[str, Any] = {"Page": page_num} if page_num > 1 else {}
         soup = service.get_page(EVENTS_URL, params=params)
-        
+
         page_events = list(parse_events(soup))
         if not page_events:
             logger.info(f"No events found on page {page_num}. Ending event collection.")
             break
-        
+
         events.extend(page_events)
 
         if has_next_page(soup):
@@ -97,7 +97,7 @@ def _get_all_events(service: ScraperService) -> list[Event]:
         else:
             logger.info("No more pages of events found.")
             break
-            
+
     logger.info(f"Found a total of {len(events)} events across all pages.")
     return events
 
@@ -114,22 +114,22 @@ def _get_single_event(service: ScraperService, event_id: int) -> list[Event]:
         A list containing the single Event object, or empty list if not found.
     """
     from .models import Event
-    
+
     logger.info(f"Fetching single event with ID: {event_id}")
-    
+
     # Create a minimal Event object with the provided ID
     # The event details will be populated when processing the event
     event = Event(event_id=event_id)
-    
+
     # Verify the event exists by trying to fetch its booking page
     try:
         event_booking_url = f"{EVENT_BOOKING_URL}/{event_id}"
         soup = service.get_page(event_booking_url)
-        
+
         # Parse basic event details from the booking page
         from .parser import parse_event_details
         parse_event_details(soup, event)
-        
+
         logger.info(f"Successfully found event: {event.name}")
         return [event]
     except Exception as e:
@@ -161,7 +161,7 @@ async def run_scraper_async(service: AsyncScraperService, event_id: int | None =
 
     # Process events and their bookings concurrently
     await _process_events_async(service, events)
-    
+
     logger.info("Async scraping complete.")
     return events
 
@@ -179,17 +179,17 @@ async def _get_all_events_async(service: AsyncScraperService) -> list[Event]:
     events = []
     page_num = 1
     logger.info("Fetching all events. This may take a while...")
-    
+
     while True:
         logger.info(f"Fetching events from page {page_num}...")
         params: dict[str, Any] = {"Page": page_num} if page_num > 1 else {}
         soup = await service.get_page(EVENTS_URL, params=params)
-        
+
         page_events = list(parse_events(soup))
         if not page_events:
             logger.info(f"No events found on page {page_num}. Ending event collection.")
             break
-        
+
         events.extend(page_events)
 
         if has_next_page(soup):
@@ -197,7 +197,7 @@ async def _get_all_events_async(service: AsyncScraperService) -> list[Event]:
         else:
             logger.info("No more pages of events found.")
             break
-            
+
     logger.info(f"Found a total of {len(events)} events across all pages.")
     return events
 
@@ -214,20 +214,20 @@ async def _get_single_event_async(service: AsyncScraperService, event_id: int) -
         A list containing the single Event object, or empty list if not found.
     """
     from .models import Event
-    
+
     logger.info(f"Fetching single event with ID: {event_id}")
-    
+
     # Create a minimal Event object with the provided ID
     event = Event(event_id=event_id)
-    
+
     # Verify the event exists by trying to fetch its booking page
     try:
         event_booking_url = f"{EVENT_BOOKING_URL}/{event_id}"
         soup = await service.get_page(event_booking_url)
-        
+
         # Parse basic event details from the booking page
         parse_event_details(soup, event)
-        
+
         logger.info(f"Successfully found event: {event.name}")
         return [event]
     except Exception as e:
@@ -244,7 +244,7 @@ async def _process_events_async(service: AsyncScraperService, events: list[Event
         events: List of events to process.
     """
     logger.info(f"Processing {len(events)} events concurrently...")
-    
+
     # Process all events concurrently
     tasks = [_process_single_event_async(service, event) for event in events]
     await asyncio.gather(*tasks)
@@ -259,7 +259,7 @@ async def _process_single_event_async(service: AsyncScraperService, event: Event
         event: The event to process.
     """
     logger.info(f"Processing event: {event.event_id} - {event.name}")
-    
+
     # Fetch event details
     event_booking_url = f"{EVENT_BOOKING_URL}/{event.event_id}"
     soup = await service.get_page(event_booking_url)
@@ -270,19 +270,19 @@ async def _process_single_event_async(service: AsyncScraperService, event: Event
     # Collect all bookings from all statuses
     all_bookings = []
     booking_stati = ["Confirmed", "Pending", "Cancelled", "Waiting List"]
-    
+
     for status in booking_stati:
         logger.info(f"  Fetching {status} bookings...")
         bookings = list(parse_bookings(soup, status))
         all_bookings.extend(bookings)
         logger.info(f"    Found {len(bookings)} {status} bookings")
-    
+
     # Process all bookings concurrently
     if all_bookings:
         logger.info(f"  Processing {len(all_bookings)} bookings concurrently...")
         tasks = [_process_single_booking_async(service, booking) for booking in all_bookings]
         await asyncio.gather(*tasks)
-        
+
         # Add processed bookings to event
         event.bookings.extend(all_bookings)
         logger.info(f"  Completed processing {len(all_bookings)} bookings for event {event.event_id}")
@@ -299,7 +299,7 @@ async def _process_single_booking_async(service: AsyncScraperService, booking: A
         booking: The booking to process.
     """
     logger.debug(f"    Processing booking: {booking.booking_id}")
-    
+
     try:
         booking_details_url = f"{BOOKING_DETAILS_URL}/{booking.booking_id}"
         booking_soup = await service.get_page(booking_details_url)

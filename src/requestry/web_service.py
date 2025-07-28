@@ -1,14 +1,15 @@
 """
 Web service wrapper for Cloud Run deployment.
 """
+import asyncio
+import json
+import logging
 import os
 import sys
 from http.server import BaseHTTPRequestHandler, HTTPServer
-from urllib.parse import urlparse, parse_qs
-import json
-import logging
+from urllib.parse import parse_qs, urlparse
 
-from .app import main as requestry_main
+from .app import main_async as requestry_main_async
 from .utils import configure_logger
 
 # Get logger for this module
@@ -17,17 +18,17 @@ logger = logging.getLogger(__name__)
 
 class RequestryHandler(BaseHTTPRequestHandler):
     """HTTP request handler for the Requestry scraper."""
-    
+
     def do_GET(self):
         """Handle GET requests."""
         parsed_path = urlparse(self.path)
-        
+
         logger.info("GET request", extra={
             "path": parsed_path.path,
             "client_ip": self.client_address[0],
             "user_agent": self.headers.get('User-Agent', 'Unknown')
         })
-        
+
         if parsed_path.path == '/health':
             # Health check endpoint
             self.send_response(200)
@@ -46,7 +47,7 @@ class RequestryHandler(BaseHTTPRequestHandler):
             self.send_header('Content-type', 'application/json')
             self.end_headers()
             self.wfile.write(json.dumps({'error': 'Not found'}).encode())
-    
+
     def do_POST(self):
         """Handle POST requests to run the scraper."""
         # Store original argv before any processing
@@ -55,92 +56,92 @@ class RequestryHandler(BaseHTTPRequestHandler):
             # Get content length and read form data
             content_length = int(self.headers.get('Content-Length', 0))
             post_data = self.rfile.read(content_length).decode('utf-8')
-            
+
             # Parse form data or query parameters
             parsed_path = urlparse(self.path)
-            
+
             if content_length > 0:
                 # Form data from POST body
                 form_params = parse_qs(post_data)
-                params = {k: v[0] if len(v) == 1 else v for k, v in form_params.items()}
+                params = {k: v[0] if v else '' for k, v in form_params.items()}
             else:
                 # Fallback to query parameters for backward compatibility
                 query_params = parse_qs(parsed_path.query)
-                params = {k: v[0] if len(v) == 1 else v for k, v in query_params.items()}
-            
+                params = {k: v[0] if v else '' for k, v in query_params.items()}
+
             # Log the incoming request with context
             logger.info("POST request to run scraper", extra={
                 "client_ip": self.client_address[0],
                 "user_agent": self.headers.get('User-Agent', 'Unknown'),
                 "form_params": {k: "***" if k == "password" else v for k, v in params.items()}
             })
-            
+
             # Build sys.argv for the scraper with required arguments
             sys.argv = ['requestry']
-            
+
             # Required arguments - from form data or environment variables as fallback
             url = params.get('url') or os.getenv('REQUESTRY_URL')
             username = params.get('username') or os.getenv('REQUESTRY_USERNAME')
             password = params.get('password') or os.getenv('REQUESTRY_PASSWORD')
             credentials_file = os.getenv('GOOGLE_APPLICATION_CREDENTIALS', '/etc/secrets/credentials.json')
-            
+
             if not url or not username or not password:
                 raise ValueError("Missing required parameters: url, username, password")
-            
-            sys.argv.extend(['--url', url])
-            sys.argv.extend(['--username', username])
-            sys.argv.extend(['--password', password])
-            sys.argv.extend(['--credentials-file', credentials_file])
-            
+
+            # Ensure all values are strings for sys.argv
+            sys.argv.extend(['--url', str(url)])
+            sys.argv.extend(['--username', str(username)])
+            sys.argv.extend(['--password', str(password)])
+            sys.argv.extend(['--credentials-file', str(credentials_file)])
+
             # Optional Google Cloud configuration from form data or environment
             drive_folder_id = params.get('drive_folder_id') or os.getenv('GOOGLE_DRIVE_FOLDER_ID')
             if drive_folder_id:
-                sys.argv.extend(['--drive-folder-id', drive_folder_id])
-            
+                sys.argv.extend(['--drive-folder-id', str(drive_folder_id)])
+
             user_impersonate = params.get('user_impersonate') or os.getenv('GOOGLE_USER_IMPERSONATE')
             if user_impersonate:
-                sys.argv.extend(['--user-impersonate', user_impersonate])
-            
+                sys.argv.extend(['--user-impersonate', str(user_impersonate)])
+
             cloud_project = os.getenv('GOOGLE_CLOUD_PROJECT')
             if cloud_project:
-                sys.argv.extend(['--cloud-project', cloud_project])
-            
+                sys.argv.extend(['--cloud-project', str(cloud_project)])
+
             sheets_title = params.get('sheets_title') or os.getenv('GOOGLE_SHEETS_TITLE', 'Requestry_Data')
-            sys.argv.extend(['--sheets-title', sheets_title])
-            
-            
+            sys.argv.extend(['--sheets-title', str(sheets_title)])
+
             # Form/query parameter options
             workers = params.get('workers', '10')
-            sys.argv.extend(['--workers', workers])
-            
+            sys.argv.extend(['--workers', str(workers)])
+
             # Add event ID if specified
-            if 'event_id' in params and params['event_id']:
-                sys.argv.extend(['--event-id', params['event_id']])
-            
-            
+            event_id = params.get('event_id')
+            if event_id:
+                sys.argv.extend(['--event-id', str(event_id)])
+
             # Add log level if specified
             log_level = params.get('log_level', 'DEBUG')
-            sys.argv.extend(['--log-level', log_level])
-            
+            sys.argv.extend(['--log-level', str(log_level)])
+
             # Add diff tracking options
             if 'disable_diff_tracking' in params:
                 sys.argv.append('--disable-diff-tracking')
-            
+
             if 'disable_field_level_tracking' in params:
                 sys.argv.append('--disable-field-level-tracking')
-            
+
             logger.info("Starting scraper execution", extra={
                 "scraper_args": [arg for arg in sys.argv if arg != password],  # Hide password from logs
                 "workers": workers,
                 "event_id": params.get('event_id'),
                 "log_level": log_level
             })
-            
-            # Run the scraper
-            requestry_main()
-            
+
+            # Run the scraper (async version)
+            asyncio.run(requestry_main_async())
+
             logger.info("Scraper execution completed successfully")
-            
+
             # Send success response
             self.send_response(200)
             self.send_header('Content-type', 'application/json')
@@ -149,7 +150,7 @@ class RequestryHandler(BaseHTTPRequestHandler):
                 'status': 'success',
                 'message': 'Scraper completed successfully'
             }).encode())
-            
+
         except Exception as e:
             logger.error("Scraper execution failed", extra={
                 "error": str(e),
@@ -166,7 +167,7 @@ class RequestryHandler(BaseHTTPRequestHandler):
         finally:
             # Restore original argv
             sys.argv = original_argv
-    
+
     def _generate_config_form(self) -> str:
         """Generate HTML form for configuring and running the scraper."""
         # Get current environment variable values as defaults
@@ -175,7 +176,7 @@ class RequestryHandler(BaseHTTPRequestHandler):
         current_drive_folder = os.getenv('GOOGLE_DRIVE_FOLDER_ID', '')
         current_user_impersonate = os.getenv('GOOGLE_USER_IMPERSONATE', '')
         current_sheets_title = os.getenv('GOOGLE_SHEETS_TITLE', 'Requestry_Data')
-        
+
         return f"""
 <!DOCTYPE html>
 <html lang="en">
@@ -344,7 +345,7 @@ class RequestryHandler(BaseHTTPRequestHandler):
 </body>
 </html>
 """
-    
+
     def log_message(self, format, *args):
         """Override to use our logging instead of default logging."""
         logger.info("%s - %s", self.address_string(), format % args)
@@ -352,22 +353,23 @@ class RequestryHandler(BaseHTTPRequestHandler):
 
 def run_server():
     """Run the HTTP server."""
+    server = None
     try:
         # Configure logging for Cloud Run environment
         configure_logger("INFO")
-        
+
         port = int(os.environ.get('PORT', 8080))
-        
+
         print(f"Starting Requestry web service on port {port}")  # Use print for startup
         logger.info(f"Starting Requestry web service on port {port}")
-        
+
         server = HTTPServer(('', port), RequestryHandler)
-        
+
         print(f"Server listening on port {port}")  # Confirm server is ready
         logger.info("Server started successfully and ready to accept connections")
-        
+
         server.serve_forever()
-        
+
     except Exception as e:
         print(f"Failed to start server: {e}")  # Use print for critical startup errors
         if 'logger' in locals():
@@ -377,7 +379,7 @@ def run_server():
         print("Shutting down server...")
         if 'logger' in locals():
             logger.info("Shutting down server...")
-        if 'server' in locals():
+        if server is not None:
             server.shutdown()
 
 

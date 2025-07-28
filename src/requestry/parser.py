@@ -32,12 +32,12 @@ def parse_events(soup: BeautifulSoup) -> Generator[Event, Any, None]:
         EventParsingError: If critical parsing errors occur.
     """
     logger.debug("Starting to parse events from page")
-    
+
     table = soup.find("table", class_="ui celled table striped table-fixed clickable")
     if not table or not isinstance(table, Tag):
         logger.debug("No events table found on page")
         return
-    
+
     logger.debug("Found events table")
 
     tbody = table.find("tbody")
@@ -50,10 +50,10 @@ def parse_events(soup: BeautifulSoup) -> Generator[Event, Any, None]:
 
     for row_index, row in enumerate(rows):
         logger.debug(f"Processing row {row_index + 1}")
-        
+
         cells = row.find_all("td")
         logger.debug(f"Row has {len(cells)} cells")
-        
+
         if len(cells) < config.MIN_EVENT_TABLE_CELLS:
             logger.debug(f"Skipping row {row_index + 1} - insufficient cells (need {config.MIN_EVENT_TABLE_CELLS}, got {len(cells)})")
             continue
@@ -61,15 +61,15 @@ def parse_events(soup: BeautifulSoup) -> Generator[Event, Any, None]:
         name_tag = cells[0].find("strong")
         name = name_tag.text.strip() if name_tag else ""
         logger.debug(f"Extracted event name: '{name}'")
-        
+
         # Get the date cell content
         date_cell = cells[1]
         date_str = date_cell.get_text(separator="\n").strip()
         logger.debug(f"Raw date/time string: '{date_str}'")
-        
+
         # Extract date and time from format "Monday, 28 July 2025\n09:30 to 13:30"
         date_part = ""
-        
+
         # Split by newline to separate date and time
         if "\n" in date_str:
             parts = date_str.split("\n")
@@ -80,11 +80,11 @@ def parse_events(soup: BeautifulSoup) -> Generator[Event, Any, None]:
             date_part = date_str
             time_part = ""
             logger.debug(f"No time part found, using full string as date: '{date_part}'")
-        
+
         # Parse the date part
         _, formatted_date = DateTimeParser.parse_date_string(date_part)
         logger.debug(f"Parsed date: '{formatted_date}'")
-        
+
         # Parse the time part "09:30 to 13:30"
         start_time, end_time = DateTimeParser.parse_time_range(time_part)
         start_time_str = start_time.strftime("%H:%M") if start_time else ""
@@ -130,7 +130,7 @@ def parse_event_details(soup: BeautifulSoup, event: Event) -> None:
         event: The event to update with the details.
     """
     logger.debug(f"Starting to parse event details for event ID: {event.event_id}")
-    
+
     # Extract event name from header
     header = soup.find("h1", class_="ui header")
     if header:
@@ -148,12 +148,12 @@ def parse_event_details(soup: BeautifulSoup, event: Event) -> None:
             logger.debug("No span found in header")
     else:
         logger.debug("No event header found")
-    
+
     details_container = soup.find("div", class_="ui grid stackable")
     if not details_container or not isinstance(details_container, Tag):
         logger.debug("No details container found")
         return
-    
+
     logger.debug("Found details container")
 
     # Location
@@ -164,12 +164,12 @@ def parse_event_details(soup: BeautifulSoup, event: Event) -> None:
         if location_header.next_sibling:
             sibling_text = str(location_header.next_sibling)
             location = sibling_text.strip()
-        
+
         # If next sibling is empty, try parent text method
         if not location:
             parent_text = location_header.parent.get_text(strip=True)
             location = parent_text.replace("Location", "").strip()
-        
+
         event.venue = location
         event.location = location  # Set both fields for compatibility
         logger.debug(f"Extracted venue/location: '{location}'")
@@ -184,9 +184,9 @@ def parse_event_details(soup: BeautifulSoup, event: Event) -> None:
         if datetime_span:
             datetime_text = datetime_span.get_text(separator="\n").strip()
             logger.debug(f"Raw datetime text: '{datetime_text}'")
-            
+
             start_date, end_date, start_time, end_time = DateTimeParser.parse_datetime_content(datetime_text)
-            
+
             if start_date:
                 event.start_date = start_date
                 # Also set the formatted date string for event.date
@@ -206,7 +206,7 @@ def parse_event_details(soup: BeautifulSoup, event: Event) -> None:
             logger.debug("No datetime span found")
     else:
         logger.debug("No date and time header found")
-    
+
     logger.debug(f"Finished parsing event details. Final event: name='{event.name}', date='{event.date}', venue='{event.venue}', location='{event.location}', start_date={event.start_date}, start_time={event.start_time}")
 
 def parse_bookings(soup: BeautifulSoup, status: str) -> Generator[Booking, Any, None]:
@@ -221,7 +221,7 @@ def parse_bookings(soup: BeautifulSoup, status: str) -> Generator[Booking, Any, 
         Booking objects.
     """
     logger.debug(f"Starting to parse bookings with status: '{status}'")
-    
+
     tab_id_map = {
         "Confirmed": "Bookings",
         "Pending": "Pending-List",
@@ -238,7 +238,7 @@ def parse_bookings(soup: BeautifulSoup, status: str) -> Generator[Booking, Any, 
     if not tab_content or not isinstance(tab_content, Tag):
         logger.warning(f"Could not find tab content for status: {status} (tab_id: {tab_id})")
         return
-    
+
     logger.debug(f"Found tab content for status: '{status}'")
     table = tab_content.find("table", class_="ui celled table striped table-fixed clickable")
     if not table or not isinstance(table, Tag):
@@ -256,10 +256,10 @@ def parse_bookings(soup: BeautifulSoup, status: str) -> Generator[Booking, Any, 
 
     for row_index, row in enumerate(rows):
         logger.debug(f"Processing booking row {row_index + 1} for status: '{status}'")
-        
+
         cells = row.find_all("td")
         logger.debug(f"Booking row has {len(cells)} cells")
-        
+
         if len(cells) < config.MIN_BOOKING_TABLE_CELLS:
             logger.debug(f"Skipping booking row {row_index + 1} - insufficient cells (need {config.MIN_BOOKING_TABLE_CELLS}, got {len(cells)})")
             continue
@@ -267,26 +267,26 @@ def parse_bookings(soup: BeautifulSoup, status: str) -> Generator[Booking, Any, 
         try:
             booking_id = int(cells[0].text.strip())
             logger.debug(f"Extracted booking ID: {booking_id}")
-            
+
             customer_name_tag = cells[1].find("strong")
             customer_name = customer_name_tag.text.strip() if customer_name_tag else ""
             logger.debug(f"Extracted customer name: '{customer_name}'")
-            
+
             tickets = int(cells[2].text.strip())
             logger.debug(f"Extracted ticket count: {tickets}")
-            
+
             address = cells[3].text.strip()
             logger.debug(f"Extracted address: '{address}'")
-            
+
             email = cells[4].text.strip()
             logger.debug(f"Extracted email: '{email}'")
-            
+
             phone = cells[5].text.strip()
             logger.debug(f"Extracted phone: '{phone}'")
-            
+
             booking_date_str = cells[6].text.strip()
             logger.debug(f"Raw booking date string: '{booking_date_str}'")
-            
+
             booking_date = datetime.strptime(booking_date_str, "%d/%m/%Y %H:%M:%S") if booking_date_str else None
             logger.debug(f"Parsed booking date: {booking_date}")
 
@@ -318,12 +318,12 @@ def _parse_paid_status(soup: BeautifulSoup) -> str:
         The paid status string, or empty string if not found.
     """
     logger.debug("Starting to parse paid status from applicant details")
-    
+
     h3s = soup.find_all("h3")
     logger.debug(f"Found {len(h3s)} h3 headers on booking details page")
-    
+
     applicant_header = next((h3 for h3 in h3s if "Applicant details" in h3.get_text()), None)
-    
+
     if applicant_header:
         logger.debug("Found 'Applicant details' header")
         table = applicant_header.find_next("table")
@@ -350,7 +350,7 @@ def _parse_paid_status(soup: BeautifulSoup) -> str:
             logger.debug("No table found after 'Applicant details' header")
     else:
         logger.debug("No 'Applicant details' header found")
-    
+
     logger.debug("Returning empty paid status")
     return ""
 
@@ -366,15 +366,15 @@ def _parse_child_from_row(cells: list[Tag]) -> Child:
         A Child object with parsed information.
     """
     logger.debug("Starting to parse child from attendee row")
-    
+
     name = cells[0].text.strip()
     special_requirements = cells[2].text.strip()
     check_in_time = cells[3].text.strip()
-    
+
     logger.debug(f"Extracted child name: '{name}'")
     logger.debug(f"Extracted special requirements: '{special_requirements}'")
     logger.debug(f"Extracted check-in time: '{check_in_time}'")
-    
+
     child = Child(
         name=name,
         special_requirements=special_requirements,
@@ -396,7 +396,7 @@ def _parse_child_from_row(cells: list[Tag]) -> Child:
     attendee_data_cell = cells[4]
     spans = attendee_data_cell.find_all("span")
     logger.debug(f"Found {len(spans)} spans in attendee data cell")
-    
+
     # The questions and answers are separate span elements
     # The first span is the question, the second is the answer
     for i in range(0, len(spans), 2):
@@ -408,12 +408,12 @@ def _parse_child_from_row(cells: list[Tag]) -> Child:
             answer = answer_span.text.strip()
             child.attendee_data[question] = answer
             logger.debug(f"Extracted attendee data - question: '{question}', answer: '{answer}'")
-            
+
             # Extract specific fields
             if "medical needs" in question.lower():
                 child.medical_conditions = answer
                 logger.debug(f"Set medical conditions: '{answer}'")
-    
+
     logger.debug(f"Finished parsing child: name='{child.name}', dob={child.date_of_birth}, attendee_data_count={len(child.attendee_data)}")
     return child
 
@@ -429,13 +429,13 @@ def _parse_children_from_attendee_table(soup: BeautifulSoup) -> list[Child]:
         List of Child objects parsed from the table.
     """
     logger.debug("Starting to parse children from attendee details table")
-    
+
     children = []
     h3s = soup.find_all("h3")
     logger.debug(f"Found {len(h3s)} h3 headers on booking details page")
-    
+
     attendee_header = next((h3 for h3 in h3s if "Attendee details" in h3.get_text()), None)
-    
+
     if attendee_header:
         logger.debug("Found 'Attendee details' header")
         table = attendee_header.find_next("table")
@@ -446,16 +446,16 @@ def _parse_children_from_attendee_table(soup: BeautifulSoup) -> list[Child]:
                 logger.debug("Found tbody in attendee details table")
                 rows = tbody.find_all("tr")
                 logger.debug(f"Found {len(rows)} rows in attendee details table")
-                
+
                 for row_index, row in enumerate(rows):
                     logger.debug(f"Processing attendee row {row_index + 1}")
                     cells = row.find_all("td")
                     logger.debug(f"Attendee row has {len(cells)} cells")
-                    
+
                     if len(cells) < config.MIN_ATTENDEE_TABLE_CELLS:
                         logger.debug(f"Skipping attendee row {row_index + 1} - insufficient cells (need {config.MIN_ATTENDEE_TABLE_CELLS}, got {len(cells)})")
                         continue
-                    
+
                     child = _parse_child_from_row(cells)
                     children.append(child)
                     logger.debug(f"Added child to list: '{child.name}'")
@@ -465,7 +465,7 @@ def _parse_children_from_attendee_table(soup: BeautifulSoup) -> list[Child]:
             logger.debug("No table found after 'Attendee details' header")
     else:
         logger.debug("No 'Attendee details' header found")
-    
+
     logger.debug(f"Finished parsing children. Total children found: {len(children)}")
     return children
 
@@ -479,13 +479,13 @@ def parse_booking_details(soup: BeautifulSoup, booking: Booking) -> None:
         booking: The booking to update with the details.
     """
     logger.debug(f"Starting to parse booking details for booking ID: {booking.booking_id}")
-    
+
     # Parse paid status
     booking.paid_status = _parse_paid_status(soup)
     logger.debug(f"Set paid status: '{booking.paid_status}'")
-    
+
     # Parse children data
     booking.children = _parse_children_from_attendee_table(soup)
     logger.debug(f"Set children count: {len(booking.children)}")
-    
+
     logger.debug(f"Finished parsing booking details for booking ID: {booking.booking_id}. Final booking has {len(booking.children)} children and paid status: '{booking.paid_status}'")

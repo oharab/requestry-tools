@@ -12,7 +12,7 @@ logger = logging.getLogger(__name__)
 def validate_cloud_config() -> None:
     """Validate Google Cloud specific configuration for cloud-first application."""
     logger.info("Running in Cloud Run environment - using service account authentication")
-    
+
     # In Cloud Run, credentials file should not be used
     if os.getenv("GOOGLE_SHEETS_CREDENTIALS_PATH"):
         logger.warning(
@@ -26,35 +26,35 @@ def validate_cloud_config() -> None:
 def get_cloud_metadata() -> dict[str, str | None]:
     """Get Google Cloud metadata if available."""
     metadata = {}
-    
+
     # Common Google Cloud environment variables
     cloud_vars = [
         "GOOGLE_CLOUD_PROJECT",
         "GCLOUD_PROJECT",
-        "GAE_APPLICATION", 
+        "GAE_APPLICATION",
         "CLOUD_RUN_SERVICE",
         "K_SERVICE",
         "FUNCTION_NAME",
         "GOOGLE_APPLICATION_CREDENTIALS"
     ]
-    
+
     for var in cloud_vars:
         metadata[var] = os.getenv(var)
-    
+
     return metadata
 
 
 def configure_for_cron() -> None:
     """Configure the application for cron job execution in Cloud Run."""
     logger.info("Configuring for cron job execution in Cloud Run")
-    
+
     # Disable interactive features
     os.environ.setdefault("PYTHONUNBUFFERED", "1")  # Ensure logs are flushed
-    
+
     # Set default log level for cron jobs
     if not os.getenv("LOG_LEVEL"):
         os.environ["LOG_LEVEL"] = "INFO"
-    
+
     # Force Google Sheets mode (cloud-first application)
     logger.info("Auto-enabling Google Sheets mode for Cloud Run environment")
     os.environ["USE_GOOGLE_SHEETS"] = "true"
@@ -63,13 +63,13 @@ def configure_for_cron() -> None:
 def get_recommended_cron_args() -> list[str]:
     """Get recommended command line arguments for cron jobs in Cloud Run."""
     args = []
-    
+
     # Use multiple workers for better performance
     args.extend(["--workers", "3"])
-    
+
     # Set appropriate log level
     args.extend(["--log-level", "INFO"])
-    
+
     return args
 
 

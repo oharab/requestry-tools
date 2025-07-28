@@ -18,24 +18,24 @@ def configure_logger(log_level: str = "INFO") -> None:
     """
     # Convert string log level to logging constant
     numeric_level = getattr(logging, log_level.upper(), logging.INFO)
-    
+
     # Cloud Run native: Use Google Cloud Logging
     try:
         import google.cloud.logging
-        
+
         # Get the root logger and clear any existing handlers to prevent duplicates
         root_logger = logging.getLogger()
         root_logger.handlers.clear()
         root_logger.setLevel(numeric_level)
-        
+
         # Create a Cloud Logging client
         client = google.cloud.logging.Client()
-        
+
         # Attach a Google Cloud Logging handler to the root logger
         client.setup_logging(log_level=numeric_level)
-        
+
         logging.info("Configured Google Cloud Logging for Cloud Run")
-        
+
     except Exception as e:
         # Fallback to standard logging if Cloud Logging setup fails
         logging.basicConfig(
@@ -44,7 +44,7 @@ def configure_logger(log_level: str = "INFO") -> None:
             stream=sys.stderr
         )
         logging.warning(f"Failed to setup Google Cloud Logging, using standard logging: {e}")
-            
+
 
 
 def get_logger(name: str) -> logging.Logger:

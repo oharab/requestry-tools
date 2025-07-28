@@ -12,7 +12,7 @@ logger = logging.getLogger(__name__)
 
 class ScraperServiceFactory:
     """Factory for creating appropriate ScraperService instances."""
-    
+
     @staticmethod
     def create_service(
         base_url: str,
@@ -51,7 +51,7 @@ class ScraperServiceFactory:
                 password=password,
                 **kwargs
             )
-    
+
     @staticmethod
     def get_recommended_workers(event_count: int | None = None) -> int:
         """
@@ -65,7 +65,7 @@ class ScraperServiceFactory:
         """
         if event_count is None:
             return 5  # Default for unknown workloads
-        
+
         if event_count <= 10:
             return 2
         elif event_count <= 50:

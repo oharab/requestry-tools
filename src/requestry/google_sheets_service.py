@@ -66,11 +66,18 @@ class GoogleSheetsService:
         self.folder_id = folder_id
         self.user_impersonate = user_impersonate
         self.credentials_path = credentials_path
-        self.client: gspread.Client = None  # type: ignore  # Will be set in _authenticate()
-        self.drive_service: Any = None  # type: ignore  # Will be set in _authenticate()
-        self.credentials = None
-        self.service_account_email = None
+        self.client: gspread.Client | None = None  # Will be set in _authenticate()
+        self.drive_service: Any = None  # Will be set in _authenticate()
+        self.credentials: Any = None  # Will be set in _authenticate()
+        self.service_account_email: str | None = None  # Will be set in _authenticate()
         self._authenticate()
+
+    @property
+    def authenticated_client(self) -> gspread.Client:
+        """Get the authenticated client, raising an error if not available."""
+        if not self.client:
+            raise RuntimeError("Google Sheets client not authenticated. Call _authenticate() first.")
+        return self.client
 
     def _authenticate(self) -> None:
         """Authenticate with Google Sheets API using environment-appropriate credentials."""
@@ -80,13 +87,13 @@ class GoogleSheetsService:
                 user_impersonate=self.user_impersonate,
                 credentials_path=self.credentials_path
             )
-            
+
             # Create gspread client
             self.client = gspread.authorize(self.credentials)
-            
+
             # Initialize Drive API service for shared drive support
             self.drive_service = build('drive', 'v3', credentials=self.credentials)
-            
+
             logger.info("Google Sheets authentication successful")
         except Exception as e:
             logger.error(f"Failed to authenticate with Google Sheets: {e}")
@@ -105,18 +112,15 @@ class GoogleSheetsService:
         Returns:
             The URL of the created/updated spreadsheet.
         """
-        if not self.client:
-            raise RuntimeError("Google Sheets client not authenticated")
-
         try:
             # Check if a spreadsheet with the exact title already exists
             existing_sheets = self._find_existing_sheets(title)
-            
+
             if existing_sheets:
                 logger.info(f"Found existing spreadsheet with title '{title}'. Updating existing sheet.")
                 # Use the existing sheet directly - this preserves version history
                 spreadsheet = existing_sheets[0]
-                
+
                 # Load existing Changes sheet data BEFORE export (like Excel exporter does)
                 existing_changes_data = self._load_existing_changes_data(spreadsheet)
             else:
@@ -127,10 +131,10 @@ class GoogleSheetsService:
 
             # Export data to the spreadsheet
             self._export_events_to_spreadsheet(spreadsheet, events)
-            
+
             # Handle changes sheet - preserve historical data and add new changes
             self._handle_changes_sheet(spreadsheet, changes_df, enable_diff_tracking, existing_changes_data)
-            
+
             logger.info(f"Successfully created/updated spreadsheet: {spreadsheet.url}")
             return spreadsheet.url
 
@@ -140,22 +144,20 @@ class GoogleSheetsService:
 
     def _find_existing_sheets(self, exact_title: str) -> list[gspread.Spreadsheet]:
         """Find existing spreadsheets with the exact title."""
-        if not self.client:
-            raise RuntimeError("Google Sheets client not initialized. Call _authenticate() first.")
         try:
             # Search for spreadsheets with the exact title
-            all_sheets = self.client.list_spreadsheet_files()
+            all_sheets = self.authenticated_client.list_spreadsheet_files()
             matching_sheets = []
-            
+
             for sheet_info in all_sheets:
                 if sheet_info['name'] == exact_title:
                     try:
-                        sheet = self.client.open_by_key(sheet_info['id'])
+                        sheet = self.authenticated_client.open_by_key(sheet_info['id'])
                         matching_sheets.append(sheet)
                     except Exception as e:
                         logger.warning(f"Could not open sheet {sheet_info['name']}: {e}")
                         continue
-            
+
             return matching_sheets
         except Exception as e:
             logger.error(f"Error finding existing sheets: {e}")
@@ -167,14 +169,14 @@ class GoogleSheetsService:
             # Find the next version number
             version_number = self._get_next_version_number(base_title)
             versioned_title = f"{base_title} v{version_number}"
-            
+
             # Copy the existing sheet structure
-            new_sheet = self.client.copy(template_sheet.id, title=versioned_title, copy_permissions=False)
-            
+            new_sheet = self.authenticated_client.copy(template_sheet.id, title=versioned_title, copy_permissions=False)
+
             # If folder_id is specified, move the sheet to that folder
             if self.folder_id:
                 self._move_to_folder(new_sheet, self.folder_id)
-            
+
             logger.info(f"Created new version: {versioned_title}")
             return new_sheet
         except Exception as e:
@@ -187,9 +189,9 @@ class GoogleSheetsService:
     def _get_next_version_number(self, base_title: str) -> int:
         """Get the next version number for a spreadsheet."""
         try:
-            all_sheets = self.client.list_spreadsheet_files()
+            all_sheets = self.authenticated_client.list_spreadsheet_files()
             max_version = 1
-            
+
             # Look for existing versions
             for sheet_info in all_sheets:
                 name = sheet_info['name']
@@ -201,7 +203,7 @@ class GoogleSheetsService:
                         max_version = max(max_version, version_num + 1)
                     except (ValueError, IndexError):
                         continue
-            
+
             return max_version
         except Exception as e:
             logger.warning(f"Could not determine version number: {e}")
@@ -219,10 +221,10 @@ class GoogleSheetsService:
                 except Exception:
                     # Not a shared drive, treat as regular folder
                     logger.info(f"Creating spreadsheet in regular folder: {self.folder_id}")
-                    spreadsheet = self.client.create(title, folder_id=self.folder_id)
+                    spreadsheet = self.authenticated_client.create(title, folder_id=self.folder_id)
             else:
-                spreadsheet = self.client.create(title)
-            
+                spreadsheet = self.authenticated_client.create(title)
+
             logger.info(f"Created new spreadsheet: {title}")
             return spreadsheet
         except Exception as e:
@@ -239,24 +241,24 @@ class GoogleSheetsService:
                 'parents': [self.folder_id],
                 'driveId': self.folder_id,
             }
-            
+
             # Create the file in the shared drive
             file = self.drive_service.files().create(
                 body=file_metadata,
                 supportsTeamDrives=True,
                 supportsAllDrives=True
             ).execute()
-            
+
             # Open the created spreadsheet with gspread
-            spreadsheet = self.client.open_by_key(file['id'])
-            
+            spreadsheet = self.authenticated_client.open_by_key(file['id'])
+
             logger.info(f"Created spreadsheet in shared drive: {title} (ID: {file['id']})")
             return spreadsheet
-            
+
         except Exception as e:
             logger.error(f"Failed to create spreadsheet in shared drive: {e}")
             # Fallback to regular creation
-            return self.client.create(title)
+            return self.authenticated_client.create(title)
 
     def _move_to_folder(self, spreadsheet: gspread.Spreadsheet, folder_id: str) -> None:
         """Move a spreadsheet to a specific folder."""
@@ -270,7 +272,7 @@ class GoogleSheetsService:
     def _export_events_to_spreadsheet(self, spreadsheet: gspread.Spreadsheet, events: list[Event]) -> None:
         """Export events data to the spreadsheet."""
         logger.info(f"Exporting {len(events)} events to spreadsheet")
-        
+
         # Clear existing worksheets except the first one and the Changes sheet
         worksheets = spreadsheet.worksheets()
         for worksheet in worksheets[1:]:
@@ -294,7 +296,7 @@ class GoogleSheetsService:
                 worksheet_name = event.date.replace("/", "-")
             else:
                 worksheet_name = f"Event_{event.event_id}"
-            
+
             # Ensure worksheet name is valid (max 100 chars, no special chars)
             worksheet_name = self._sanitize_worksheet_name(worksheet_name)
 
@@ -321,18 +323,18 @@ class GoogleSheetsService:
         invalid_chars = ['[', ']', '*', '?', ':', '\\', '/', "'"]
         for char in invalid_chars:
             name = name.replace(char, '-')
-        
+
         # Limit length to 100 characters
         if len(name) > 100:
             name = name[:100]
-        
+
         return name
 
     def _export_event_to_worksheet(self, worksheet: gspread.Worksheet, event: Event) -> None:
         """Export a single event's data to a worksheet."""
         # Prepare data rows
         rows = []
-        
+
         # Create header row
         headers = [
             "Event_Date", "Event_ID", "Location", "Event_DateTime_Start", "Event_DateTime_End",
@@ -340,13 +342,13 @@ class GoogleSheetsService:
             "Email", "Phone", "Booking_DateTime", "Paid_Status", "Child_Name", "Child_DoB",
             "Special_Requirements", "Check_In_Time"
         ]
-        
+
         # Add dynamic columns for attendee data
         all_attendee_keys: set[str] = set()
         for booking in event.bookings:
             for child in booking.children:
                 all_attendee_keys.update(child.attendee_data.keys())
-        
+
         headers.extend(sorted(all_attendee_keys))
         rows.append(headers)
 
@@ -355,7 +357,7 @@ class GoogleSheetsService:
             for child in booking.children:
                 # Format phone number as string to prevent conversion to number
                 phone_formatted = f"'{booking.phone}" if booking.phone else ""
-                
+
                 row = [
                     event.date,
                     event.event_id,
@@ -376,7 +378,7 @@ class GoogleSheetsService:
                     child.special_requirements,
                     child.check_in_time,
                 ]
-                
+
                 # Add attendee data columns with special formatting for phone numbers
                 for key in sorted(all_attendee_keys):
                     value = child.attendee_data.get(key, "")
@@ -384,7 +386,7 @@ class GoogleSheetsService:
                     if key == "Emergency contact details (name and phone number)" and value:
                         value = f"'{value}"
                     row.append(value)
-                
+
                 rows.append(row)
 
         # Clear existing content and update with new data using rate-limited calls
@@ -397,11 +399,11 @@ class GoogleSheetsService:
         """Get the service account email for sharing purposes."""
         if not self.credentials:
             raise RuntimeError("Google Sheets client not authenticated")
-        
+
         # Use the cached service account email if available
         if hasattr(self, 'service_account_email') and self.service_account_email:
             return self.service_account_email
-        
+
         # Fallback to extracting from credentials
         return get_service_account_email(self.credentials)
 
@@ -440,24 +442,24 @@ class GoogleSheetsService:
             List of records as dictionaries, or None if error
         """
         try:
-            spreadsheet = self.client.open_by_key(spreadsheet_id)
+            spreadsheet = self.authenticated_client.open_by_key(spreadsheet_id)
             all_records: list[dict[str, Any]] = []
-            
+
             # Combine data from all worksheets except the Changes sheet
             for worksheet in spreadsheet.worksheets():
                 if worksheet.title.lower() == 'changes':
                     continue  # Skip the changes sheet for comparison
-                
+
                 try:
                     records = worksheet.get_all_records()
                     all_records.extend(records)
                 except Exception as e:
                     logger.warning(f"Could not read worksheet '{worksheet.title}': {e}")
                     continue
-            
+
             logger.info(f"Downloaded {len(all_records)} records from spreadsheet for comparison")
             return all_records
-            
+
         except Exception as e:
             logger.error(f"Error downloading spreadsheet data: {e}")
             return None
@@ -483,7 +485,7 @@ class GoogleSheetsService:
             logger.info("No existing Changes worksheet found in Google Sheets")
         except Exception as e:
             logger.warning(f"Could not load existing Changes worksheet: {e}")
-        
+
         return None
 
     def _handle_changes_sheet(self, spreadsheet: gspread.Spreadsheet, changes_df: pd.DataFrame | None, enable_diff_tracking: bool, existing_changes_data: pd.DataFrame | None = None) -> None:
@@ -497,9 +499,9 @@ class GoogleSheetsService:
             existing_changes_data: Pre-loaded existing changes data (if any)
         """
         from datetime import datetime
-        
+
         # Use the pre-loaded existing changes data (more reliable than loading during export)
-        
+
         # Prepare new changes data
         if changes_df is not None and not changes_df.empty:
             # We have new changes to add
@@ -523,7 +525,7 @@ class GoogleSheetsService:
         else:
             # Diff tracking is disabled
             new_changes_df = None
-        
+
         # Combine existing and new changes
         if existing_changes_data is not None and new_changes_df is not None:
             # Append new changes to existing ones
@@ -540,7 +542,7 @@ class GoogleSheetsService:
         else:
             # No changes at all
             combined_changes_df = None
-        
+
         # Write the changes worksheet if we have any data
         if combined_changes_df is not None:
             self._update_changes_sheet(spreadsheet, combined_changes_df)
@@ -573,7 +575,7 @@ class GoogleSheetsService:
             # Prepare data for Google Sheets
             headers = changes_df.columns.tolist()
             data_rows = changes_df.values.tolist()
-            
+
             # Convert all values to strings to avoid type issues
             processed_rows = []
             for row in data_rows:
@@ -584,7 +586,7 @@ class GoogleSheetsService:
                     else:
                         processed_row.append(str(value))
                 processed_rows.append(processed_row)
-            
+
             # Combine headers and data
             all_rows = [headers] + processed_rows
 
@@ -606,11 +608,11 @@ class GoogleSheetsService:
         logger.debug("Clearing worksheet with rate limiting")
         worksheet.clear()
 
-    @google_sheets_retry_decorator  
+    @google_sheets_retry_decorator
     def _rate_limited_update_worksheet(self, worksheet: gspread.Worksheet, rows: list[list[Any]]) -> None:
         """Update a worksheet with rate limiting and retry logic."""
         logger.debug(f"Updating worksheet with {len(rows)} rows using rate limiting")
-        
+
         # For large datasets, use batch updates to reduce API calls
         if len(rows) > 1000:
             logger.info("Large dataset detected - using batch updates")
@@ -625,18 +627,18 @@ class GoogleSheetsService:
         """Update worksheet in batches to reduce API calls."""
         total_rows = len(rows)
         logger.info(f"Batch updating {total_rows} rows in chunks of {batch_size}")
-        
+
         for i in range(0, total_rows, batch_size):
             batch = rows[i:i + batch_size]
             start_row = i + 1
             end_row = min(i + batch_size, total_rows)
-            
+
             logger.debug(f"Updating batch: rows {start_row} to {end_row}")
-            
+
             # Calculate the range for this batch
             end_col = len(batch[0]) if batch else 1
             range_name = f"A{start_row}:{chr(ord('A') + end_col - 1)}{end_row}"
-            
+
             # Use rate-limited update for each batch
             self._rate_limited_batch_update(worksheet, range_name, batch)
 

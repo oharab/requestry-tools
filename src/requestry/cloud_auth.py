@@ -46,19 +46,19 @@ def get_google_credentials(
     logger.info("=== Starting Google Cloud authentication process ===")
     logger.info(f"User impersonation requested: {user_impersonate}")
     logger.info(f"Requested scopes: {scopes}")
-    
+
     # Cloud-first application - always assumes Cloud Run environment
     logger.info("Running in Cloud Run environment - using service account authentication")
-    
+
     if scopes is None:
         scopes = [
             'https://www.googleapis.com/auth/spreadsheets',
             'https://www.googleapis.com/auth/drive'
         ]
         logger.debug(f"Using default scopes: {scopes}")
-    
+
     logger.info("Getting Cloud Run service account credentials with impersonation verification")
-    
+
     try:
         credentials, service_account_email = _get_cloud_run_credentials_with_impersonation(user_impersonate, scopes, credentials_path)
         logger.info("=== Google Cloud authentication completed successfully ===")
@@ -94,7 +94,7 @@ def _get_cloud_run_credentials_with_impersonation(
     logger.info("Starting Cloud Run credentials setup with domain-wide delegation")
     logger.debug(f"Requested scopes: {scopes}")
     logger.debug(f"User to impersonate: {user_impersonate}")
-    
+
     if user_impersonate:
         # For domain-wide delegation, we need the service account JSON key
         logger.info("Domain-wide delegation requested - looking for service account JSON key")
@@ -108,22 +108,22 @@ def _get_cloud_run_credentials_with_impersonation(
         try:
             credentials, project_id = default(scopes=scopes)
             logger.info(f"Successfully obtained default credentials. Project ID: {project_id}")
-            
+
             # Cast to Credentials type for type safety
             from google.auth.credentials import Credentials
             typed_credentials = credentials if isinstance(credentials, Credentials) else credentials
-            
+
             # Get the service account email
             service_account_email = _get_cloud_run_service_account_email(typed_credentials, project_id)
             logger.info(f"Using Cloud Run service account: {service_account_email}")
-            
+
             logger.warning(
                 "No user impersonation specified. Files will be created under the service account. "
                 "For proper operation, consider setting GOOGLE_USER_IMPERSONATE environment variable."
             )
-            
+
             return typed_credentials, service_account_email
-            
+
         except DefaultCredentialsError as e:
             logger.error(f"Failed to get Cloud Run credentials: {e}")
             logger.error(f"DefaultCredentialsError details: {str(e)}")
@@ -151,12 +151,12 @@ def _get_domain_wide_delegation_credentials(
         RuntimeError: If service account key not found or impersonation fails
     """
     logger.info(f"Setting up domain-wide delegation for user: {user_impersonate}")
-    
+
     # Primary method: Use provided credentials_path or fallback to environment variable
     # This supports both explicit path arguments and Cloud Run with mounted secrets
     credentials_file = credentials_path or os.getenv('GOOGLE_APPLICATION_CREDENTIALS')
     service_account_info = None
-    
+
     if credentials_file and os.path.exists(credentials_file):
         logger.info(f"Loading service account key from file: {credentials_file}")
         try:
@@ -188,17 +188,17 @@ def _get_domain_wide_delegation_credentials(
                 "Set GOOGLE_APPLICATION_CREDENTIALS pointing to the JSON key file. "
                 "For Cloud Run, use Google Secret Manager to mount the file securely."
             )
-    
+
     if not service_account_info:
         raise RuntimeError("No service account information available")
-    
+
     # Extract service account email
     service_account_email = service_account_info.get('client_email')
     if not service_account_email:
         raise RuntimeError("Service account JSON does not contain 'client_email' field")
-    
+
     logger.info(f"Service account email: {service_account_email}")
-    
+
     try:
         # Create credentials with domain-wide delegation
         logger.info("Creating domain-wide delegation credentials")
@@ -207,10 +207,10 @@ def _get_domain_wide_delegation_credentials(
             scopes=scopes,
             subject=user_impersonate  # This is the key for domain-wide delegation!
         )
-        
+
         logger.info(f"Successfully created domain-wide delegation credentials for: {user_impersonate}")
         logger.debug(f"Credentials type: {type(credentials).__name__}")
-        
+
         # Test the credentials
         logger.info("Testing domain-wide delegation credentials")
         try:
@@ -226,21 +226,21 @@ def _get_domain_wide_delegation_credentials(
             logger.error("3. Target user doesn't exist or doesn't have necessary permissions")
             logger.error(f"4. Service account {service_account_email} not authorized for delegation")
             raise RuntimeError(f"Domain-wide delegation verification failed: {test_error}")
-        
+
         return credentials, service_account_email
-        
+
     except Exception as e:
         logger.error(f"Failed to create domain-wide delegation credentials: {e}")
         logger.error(f"Error type: {type(e).__name__}")
         logger.error(f"Error details: {str(e)}")
-        
+
         # Additional debugging information
         if hasattr(e, 'response'):
             response = getattr(e, 'response', None)
             if response is not None:
                 logger.error(f"HTTP response status: {getattr(response, 'status_code', 'N/A')}")
                 logger.error(f"HTTP response text: {getattr(response, 'text', 'N/A')}")
-        
+
         raise RuntimeError(f"Domain-wide delegation setup failed: {e}")
 
 
@@ -258,7 +258,7 @@ def _get_cloud_run_service_account_email(credentials, project_id: str) -> str:
     logger.debug("Starting service account email retrieval")
     logger.debug(f"Project ID: {project_id}")
     logger.debug(f"Credentials type: {type(credentials).__name__}")
-    
+
     # Try to get it from the credentials object first
     logger.debug("Checking if credentials object has service_account_email attribute")
     if hasattr(credentials, 'service_account_email'):
@@ -274,7 +274,7 @@ def _get_cloud_run_service_account_email(credentials, project_id: str) -> str:
             logger.debug("service_account_email attribute is None or empty")
     else:
         logger.debug("Credentials object does not have service_account_email attribute")
-    
+
     # For Cloud Run, try to get it from metadata server
     logger.info("Attempting to retrieve service account email from Cloud Run metadata server")
     try:
@@ -282,37 +282,37 @@ def _get_cloud_run_service_account_email(credentials, project_id: str) -> str:
         # Cloud Run metadata server endpoint
         metadata_url = "http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/email"
         headers = {"Metadata-Flavor": "Google"}
-        
+
         logger.debug(f"Making request to metadata server: {metadata_url}")
         logger.debug(f"Request headers: {headers}")
-        
+
         response = requests.get(metadata_url, headers=headers, timeout=5)
         logger.debug(f"Metadata server response status: {response.status_code}")
         logger.debug(f"Metadata server response headers: {dict(response.headers)}")
         logger.debug(f"Metadata server response text: '{response.text}'")
-        
+
         if response.status_code == 200:
             email = response.text.strip()
             logger.info(f"Raw email from metadata server: '{email}'")
-            
+
             # Check if we got "default" instead of actual email
             if email == "default":
                 logger.warning("Metadata server returned 'default' instead of actual email address")
                 logger.info("Trying alternative metadata endpoint for detailed service account info")
-                
+
                 # Try service account list endpoint instead of general info
                 list_url = "http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/"
                 logger.debug(f"Making request to service accounts list endpoint: {list_url}")
-                
+
                 list_response = requests.get(list_url, headers=headers, timeout=5)
                 logger.debug(f"Service accounts list response status: {list_response.status_code}")
                 logger.debug(f"Service accounts list response text: '{list_response.text}'")
-                
+
                 if list_response.status_code == 200:
                     # The response should be a list of service account emails
                     service_accounts = list_response.text.strip().split('\n')
                     logger.debug(f"Available service accounts: {service_accounts}")
-                    
+
                     # Filter out "default" and get actual emails
                     actual_emails = [sa for sa in service_accounts if sa != "default" and "@" in sa]
                     if actual_emails:
@@ -321,13 +321,13 @@ def _get_cloud_run_service_account_email(credentials, project_id: str) -> str:
                         return email
                     else:
                         logger.warning("No actual email addresses found in service accounts list")
-                
+
                 # Try identity endpoint - this sometimes works in Cloud Run
                 logger.info("Trying identity endpoint for service account information")
                 identity_url = "http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/identity?audience=https://example.com&format=full"
                 identity_response = requests.get(identity_url, headers=headers, timeout=5)
                 logger.debug(f"Identity endpoint response status: {identity_response.status_code}")
-                
+
                 if identity_response.status_code == 200:
                     try:
                         # Parse JWT token to extract email
@@ -344,7 +344,7 @@ def _get_cloud_run_service_account_email(credentials, project_id: str) -> str:
                             payload_decoded = base64.urlsafe_b64decode(payload_encoded)
                             payload_data = json.loads(payload_decoded)
                             logger.debug(f"JWT payload: {payload_data}")
-                            
+
                             # Extract email from JWT
                             if 'email' in payload_data:
                                 email = payload_data['email']
@@ -356,13 +356,13 @@ def _get_cloud_run_service_account_email(credentials, project_id: str) -> str:
                                 return email
                     except Exception as jwt_error:
                         logger.debug(f"Failed to parse JWT identity token: {jwt_error}")
-                
+
                 # Try getting project number for more accurate service account construction
                 logger.info("Trying to get project number for accurate service account construction")
                 project_url = "http://metadata.google.internal/computeMetadata/v1/project/numeric-project-id"
                 project_response = requests.get(project_url, headers=headers, timeout=5)
                 logger.debug(f"Project number response status: {project_response.status_code}")
-                
+
                 if project_response.status_code == 200:
                     project_number = project_response.text.strip()
                     logger.debug(f"Project number: {project_number}")
@@ -370,21 +370,21 @@ def _get_cloud_run_service_account_email(credentials, project_id: str) -> str:
                     compute_sa_email = f"{project_number}-compute@developer.gserviceaccount.com"
                     logger.info(f"Constructed service account email using project number: {compute_sa_email}")
                     return compute_sa_email
-                
+
             else:
                 logger.info(f"Retrieved service account email from metadata server: {email}")
                 return email
         else:
             logger.warning(f"Metadata server returned status {response.status_code}")
-            
+
     except Exception as e:
         logger.error(f"Could not get service account email from metadata server: {e}")
         logger.error(f"Exception type: {type(e).__name__}")
         logger.error(f"Exception details: {str(e)}")
-    
+
     # Try to get the default Compute Engine service account format
     logger.info("Attempting to construct service account email from project information")
-    
+
     # For Cloud Run, the default service account is typically the Compute Engine default service account
     # Based on the logs, project_id is "requestry-scraper", so the proper format should be:
     cloud_run_sa_patterns = [
@@ -392,15 +392,15 @@ def _get_cloud_run_service_account_email(credentials, project_id: str) -> str:
         f"service-{project_id}@gcp-sa-cloudrun.iam.gserviceaccount.com",  # Cloud Run specific SA
         f"{project_id}@appspot.gserviceaccount.com",           # App Engine default SA (sometimes used)
     ]
-    
+
     logger.debug(f"Potential Cloud Run service account emails: {cloud_run_sa_patterns}")
-    
+
     # Use the most common default for Cloud Run (Compute Engine SA)
     default_email = cloud_run_sa_patterns[0]
     logger.warning(f"Using constructed Cloud Run service account email: {default_email}")
     logger.warning("This is based on standard Cloud Run patterns - the actual email could not be retrieved from metadata")
     logger.info(f"If impersonation fails, verify that {default_email} has domain-wide delegation configured")
-    
+
     return default_email
 
 
@@ -418,11 +418,11 @@ def get_service_account_email(credentials: Credentials) -> str:
     logger.debug("Extracting service account email from credentials object")
     logger.debug(f"Credentials type: {type(credentials).__name__}")
     logger.debug(f"Credentials attributes: {[attr for attr in dir(credentials) if not attr.startswith('__')]}")
-    
+
     # Try different attributes that might contain the email
     email_attributes = ['service_account_email', 'signer_email', '_service_account_email']
     logger.debug(f"Trying email attributes: {email_attributes}")
-    
+
     for attr in email_attributes:
         if hasattr(credentials, attr):
             email = getattr(credentials, attr)
@@ -432,7 +432,7 @@ def get_service_account_email(credentials: Credentials) -> str:
                 return email
         else:
             logger.debug(f"Attribute '{attr}' not found")
-    
+
     # Fallback for impersonated credentials - use safe attribute access
     logger.debug("Checking for impersonated credentials (_source_credentials)")
     if hasattr(credentials, '_source_credentials'):
@@ -445,16 +445,16 @@ def get_service_account_email(credentials: Credentials) -> str:
             logger.debug("_source_credentials attribute is None")
     else:
         logger.debug("No _source_credentials attribute found")
-    
+
     # For Cloud Run, try to get from the project metadata
     logger.debug("Attempting to construct service account email from project metadata")
     project_id = os.getenv('GOOGLE_CLOUD_PROJECT')
     logger.debug(f"GOOGLE_CLOUD_PROJECT environment variable: {project_id}")
-    
+
     if project_id:
         fallback_email = f"{project_id}@appspot.gserviceaccount.com"
         logger.warning(f"Using constructed service account email: {fallback_email}")
         return fallback_email
-    
+
     logger.error("Could not determine service account email from any source")
     return "unknown@serviceaccount.com"

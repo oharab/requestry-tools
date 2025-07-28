@@ -20,9 +20,9 @@ async def main_async() -> None:
     # Configure for cron execution in Cloud Run
     configure_for_cron()
     setup_cloud_error_handling()
-    
+
     parser = argparse.ArgumentParser(description="Requestry Web Scraper")
-    
+
     # Core scraping configuration
     parser.add_argument(
         "--url",
@@ -42,7 +42,7 @@ async def main_async() -> None:
         required=True,
         help="Requestry login password",
     )
-    
+
     # Google Cloud configuration
     parser.add_argument(
         "--credentials-file",
@@ -65,7 +65,7 @@ async def main_async() -> None:
         type=str,
         help="Google Cloud project ID",
     )
-    
+
     parser.add_argument(
         "--log-level",
         default="INFO",
@@ -90,7 +90,7 @@ async def main_async() -> None:
         default="Requestry_Data",
         help="Base title for Google Sheets document (default: Requestry_Data).",
     )
-    
+
     # Diff tracking options
     parser.add_argument(
         "--disable-diff-tracking",
@@ -102,7 +102,7 @@ async def main_async() -> None:
         action="store_true",
         help="Disable field-level change tracking (only track record-level changes).",
     )
-    
+
     args = parser.parse_args()
 
     configure_logger(args.log_level)
@@ -115,7 +115,7 @@ async def main_async() -> None:
             password=args.password,
             workers=args.workers
         )
-        
+
         # Run scraper using appropriate method based on service type
         if isinstance(service, AsyncScraperService):
             async with service:
@@ -123,7 +123,7 @@ async def main_async() -> None:
         else:
             with service:
                 events = run_scraper(service, event_id=args.event_id)
-        
+
         # Export the events to Google Sheets
         _export_events(events, args)
     except Exception as e:
@@ -142,13 +142,13 @@ def _export_events(events, args) -> None:
         args: Parsed command line arguments.
     """
     logger.info("Exporting to Google Sheets (cloud-first application)")
-    
+
     # Extract configuration from args
     enable_diff_tracking = not args.disable_diff_tracking
     enable_field_level_tracking = not args.disable_field_level_tracking
-    
+
     spreadsheet_url = export_to_google_sheets(
-        events, 
+        events,
         spreadsheet_title=args.sheets_title,
         credentials_path=args.credentials_file,
         folder_id=args.drive_folder_id,

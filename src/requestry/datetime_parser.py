@@ -43,7 +43,7 @@ class DateTimeParser:
             If parsing fails, returns (None, original_string).
         """
         logger.debug(f"DateTimeParser: Starting to parse date string: '{date_str}'")
-        
+
         try:
             # Remove day name and parse "28 July 2025"
             if "," in date_str:
@@ -52,23 +52,23 @@ class DateTimeParser:
             else:
                 date_words = date_str.strip().split(" ")
                 logger.debug(f"DateTimeParser: Split date words: {date_words}")
-            
+
             if len(date_words) >= 3:
                 day = int(date_words[0])
                 month_str = date_words[1]
                 year = int(date_words[2])
-                
+
                 logger.debug(f"DateTimeParser: Extracted day={day}, month='{month_str}', year={year}")
-                
+
                 month = MONTH_MAP.get(month_str, 1)
                 if month_str not in MONTH_MAP:
                     logger.debug(f"DateTimeParser: Month '{month_str}' not found in MONTH_MAP, using default month=1")
                 else:
                     logger.debug(f"DateTimeParser: Mapped month '{month_str}' to {month}")
-                
+
                 date_obj = date(year, month, day)
                 formatted_date = date_obj.strftime("%d/%m/%Y")
-                
+
                 logger.debug(f"DateTimeParser: Successfully parsed date: {date_obj} -> formatted: '{formatted_date}'")
                 return date_obj, formatted_date
             else:
@@ -91,35 +91,35 @@ class DateTimeParser:
             If parsing fails, returns (None, None).
         """
         logger.debug(f"DateTimeParser: Starting to parse time range: '{time_str}'")
-        
+
         try:
             if " to " in time_str:
                 time_parts = time_str.split(" to ")
                 logger.debug(f"DateTimeParser: Split time parts: {time_parts}")
-                
+
                 if len(time_parts) == 2:
                     start_time_str = time_parts[0].strip()
                     end_time_str = time_parts[1].strip()
-                    
+
                     logger.debug(f"DateTimeParser: Parsing start time: '{start_time_str}'")
                     logger.debug(f"DateTimeParser: Parsing end time: '{end_time_str}'")
-                    
+
                     start_hour, start_minute = map(int, start_time_str.split(":"))
                     end_hour, end_minute = map(int, end_time_str.split(":"))
-                    
+
                     logger.debug(f"DateTimeParser: Start time components: {start_hour}:{start_minute}")
                     logger.debug(f"DateTimeParser: End time components: {end_hour}:{end_minute}")
-                    
+
                     start_time = time(start_hour, start_minute)
                     end_time = time(end_hour, end_minute)
-                    
+
                     logger.debug(f"DateTimeParser: Successfully parsed time range: {start_time} to {end_time}")
                     return start_time, end_time
                 else:
                     logger.debug(f"DateTimeParser: Expected 2 time parts, got {len(time_parts)}")
             else:
                 logger.debug("DateTimeParser: No ' to ' separator found in time string")
-            
+
             logger.debug("DateTimeParser: Returning None for time range")
             return None, None
         except (ValueError, IndexError) as e:
@@ -161,15 +161,15 @@ class DateTimeParser:
             A tuple of (start_date, end_date, start_time, end_time).
         """
         logger.debug(f"DateTimeParser: Starting to parse datetime content: '{datetime_text}'")
-        
+
         parts = [part.strip() for part in datetime_text.split("\n") if part.strip()]
         logger.debug(f"DateTimeParser: Split datetime parts: {parts}")
-        
+
         start_date = None
         end_date = None
         start_time = None
         end_time = None
-        
+
         if len(parts) > 1:
             # Parse the date part
             date_part = parts[0].strip()
@@ -179,7 +179,7 @@ class DateTimeParser:
                 start_date = parsed_date
                 end_date = parsed_date  # Assuming same day for now
                 logger.debug(f"DateTimeParser: Set start_date and end_date to: {parsed_date}")
-            
+
             # Parse the time part
             time_part = parts[1].strip()
             logger.debug(f"DateTimeParser: Parsing time part: '{time_part}'")
@@ -190,6 +190,6 @@ class DateTimeParser:
                 logger.debug(f"DateTimeParser: Set start_time to: {parsed_start_time}, end_time to: {parsed_end_time}")
         else:
             logger.debug(f"DateTimeParser: Not enough parts to parse datetime (need >1, got {len(parts)})")
-        
+
         logger.debug(f"DateTimeParser: Final result - start_date: {start_date}, end_date: {end_date}, start_time: {start_time}, end_time: {end_time}")
         return start_date, end_date, start_time, end_time

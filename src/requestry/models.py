@@ -29,7 +29,7 @@ class Booking:
     booking_status: str | None = None
     paid_status: str | None = None
     children: list[Child] = field(default_factory=list)
-    
+
     @property
     def normalized_phone(self) -> PhoneNumber:
         """Get normalized phone number."""
