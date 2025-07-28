@@ -7,9 +7,11 @@ from typing import Any
 
 import httpx
 import tenacity
-from bs4 import BeautifulSoup, Tag
+from bs4 import BeautifulSoup
 
+from .auth import CSRFTokenExtractor
 from .config import REQUEST_DELAY_SECONDS
+from .exceptions import AuthenticationError
 
 # Get logger for this module
 logger = logging.getLogger(__name__)
@@ -24,6 +26,7 @@ class ScraperService:
         self.password = password
         self.client = httpx.Client(base_url=base_url, follow_redirects=True)
         self.csrf_token: str | None = None
+        self._csrf_extractor = CSRFTokenExtractor()
 
     def __enter__(self) -> ScraperService:
         """Enters the context manager."""
@@ -44,17 +47,9 @@ class ScraperService:
             The CSRF token.
         
         Raises:
-            ValueError: If CSRF token cannot be found in the page content.
+            CSRFTokenError: If CSRF token cannot be found in the page content.
         """
-        soup = BeautifulSoup(content, "html.parser")
-        token_element = soup.find("input", {"name": "__RequestVerificationToken"})
-        if token_element and isinstance(token_element, Tag) and "value" in token_element.attrs:
-            token_value = token_element["value"]
-            if token_value and isinstance(token_value, str):
-                return token_value
-        
-        logger.error("CSRF token not found in page content. This may indicate a login page change.")
-        raise ValueError("CSRF token not found. The login page structure may have changed.")
+        return self._csrf_extractor.extract_token(content)
 
     @tenacity.retry(
         stop=tenacity.stop_after_attempt(3),
@@ -78,7 +73,7 @@ class ScraperService:
         response.raise_for_status()
 
         if "Invalid login attempt." in response.text:
-            raise ValueError("Invalid credentials.")
+            raise AuthenticationError("Invalid credentials provided")
 
         logger.info("Login successful.")
 
@@ -124,6 +119,7 @@ class AsyncScraperService:
         self.csrf_token: str | None = None
         self.semaphore = asyncio.Semaphore(max_concurrent_requests)
         self.max_concurrent_requests = max_concurrent_requests
+        self._csrf_extractor = CSRFTokenExtractor()
 
     async def __aenter__(self) -> AsyncScraperService:
         """Enters the async context manager."""
@@ -144,17 +140,9 @@ class AsyncScraperService:
             The CSRF token.
         
         Raises:
-            ValueError: If CSRF token cannot be found in the page content.
+            CSRFTokenError: If CSRF token cannot be found in the page content.
         """
-        soup = BeautifulSoup(content, "html.parser")
-        token_element = soup.find("input", {"name": "__RequestVerificationToken"})
-        if token_element and isinstance(token_element, Tag) and "value" in token_element.attrs:
-            token_value = token_element["value"]
-            if token_value and isinstance(token_value, str):
-                return token_value
-        
-        logger.error("CSRF token not found in page content. This may indicate a login page change.")
-        raise ValueError("CSRF token not found. The login page structure may have changed.")
+        return self._csrf_extractor.extract_token(content)
 
     @tenacity.retry(
         stop=tenacity.stop_after_attempt(3),
@@ -178,7 +166,7 @@ class AsyncScraperService:
         response.raise_for_status()
 
         if "Invalid login attempt." in response.text:
-            raise ValueError("Invalid credentials.")
+            raise AuthenticationError("Invalid credentials provided")
 
         logger.info("Login successful.")
 

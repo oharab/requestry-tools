@@ -7,7 +7,6 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from urllib.parse import urlparse, parse_qs
 import json
 import logging
-import traceback
 
 from .app import main as requestry_main
 from .utils import configure_logger

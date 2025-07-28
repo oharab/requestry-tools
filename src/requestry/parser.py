@@ -7,17 +7,16 @@ from typing import Any, Generator
 from bs4 import BeautifulSoup, Tag
 
 from .datetime_parser import DateTimeParser
+from .domain import EventId
+from .exceptions import EventParsingError
 from .models import Booking, Child, Event
+from .parser_config import DEFAULT_PARSER_CONFIG
 
 # Get logger for this module
 logger = logging.getLogger(__name__)
 
-# Constants for parser validation
-MIN_EVENT_TABLE_CELLS = 3
-MIN_BOOKING_TABLE_CELLS = 8
-MIN_ATTENDEE_TABLE_CELLS = 6
-PAID_STATUS_CELL_INDEX = 4
-EXCEL_SHEET_NAME_MAX_LENGTH = 31
+# Use configuration instance for constants
+config = DEFAULT_PARSER_CONFIG
 
 def parse_events(soup: BeautifulSoup) -> Generator[Event, Any, None]:
     """
@@ -28,6 +27,9 @@ def parse_events(soup: BeautifulSoup) -> Generator[Event, Any, None]:
 
     Yields:
         Event objects.
+        
+    Raises:
+        EventParsingError: If critical parsing errors occur.
     """
     logger.debug("Starting to parse events from page")
     
@@ -52,8 +54,8 @@ def parse_events(soup: BeautifulSoup) -> Generator[Event, Any, None]:
         cells = row.find_all("td")
         logger.debug(f"Row has {len(cells)} cells")
         
-        if len(cells) < MIN_EVENT_TABLE_CELLS:
-            logger.debug(f"Skipping row {row_index + 1} - insufficient cells (need {MIN_EVENT_TABLE_CELLS}, got {len(cells)})")
+        if len(cells) < config.MIN_EVENT_TABLE_CELLS:
+            logger.debug(f"Skipping row {row_index + 1} - insufficient cells (need {config.MIN_EVENT_TABLE_CELLS}, got {len(cells)})")
             continue
 
         name_tag = cells[0].find("strong")
@@ -94,10 +96,15 @@ def parse_events(soup: BeautifulSoup) -> Generator[Event, Any, None]:
             href = bookings_link["href"]
             # Handle case where href might be a list or string
             href_str = href[0] if isinstance(href, list) else href
-            event_id = int(href_str.split("/")[-1])
-            logger.debug(f"Found event ID: {event_id}")
-            logger.debug(f"Creating Event object: ID={event_id}, name='{name}', date='{formatted_date}', start='{start_time_str}', end='{end_time_str}'")
-            yield Event(event_id=event_id, name=name, date=formatted_date, start_time=start_time, end_time=end_time)
+            try:
+                event_id_value = int(href_str.split("/")[-1])
+                event_id = EventId(event_id_value)
+                logger.debug(f"Found event ID: {event_id}")
+                logger.debug(f"Creating Event object: ID={event_id}, name='{name}', date='{formatted_date}', start='{start_time_str}', end='{end_time_str}'")
+                yield Event(event_id=event_id.value, name=name, date=formatted_date, start_time=start_time, end_time=end_time)
+            except (ValueError, IndexError) as e:
+                logger.error(f"Failed to extract event ID from href '{href_str}': {e}")
+                raise EventParsingError(f"Invalid event ID in link: {href_str}") from e
         else:
             logger.debug(f"No bookings link found in row {row_index + 1} - skipping event")
 
@@ -253,8 +260,8 @@ def parse_bookings(soup: BeautifulSoup, status: str) -> Generator[Booking, Any, 
         cells = row.find_all("td")
         logger.debug(f"Booking row has {len(cells)} cells")
         
-        if len(cells) < MIN_BOOKING_TABLE_CELLS:
-            logger.debug(f"Skipping booking row {row_index + 1} - insufficient cells (need {MIN_BOOKING_TABLE_CELLS}, got {len(cells)})")
+        if len(cells) < config.MIN_BOOKING_TABLE_CELLS:
+            logger.debug(f"Skipping booking row {row_index + 1} - insufficient cells (need {config.MIN_BOOKING_TABLE_CELLS}, got {len(cells)})")
             continue
 
         try:
@@ -329,12 +336,12 @@ def _parse_paid_status(soup: BeautifulSoup) -> str:
                 if row and isinstance(row, Tag):
                     cells = row.find_all("td")
                     logger.debug(f"Found {len(cells)} cells in applicant details row")
-                    if len(cells) > PAID_STATUS_CELL_INDEX:
-                        paid_status = cells[PAID_STATUS_CELL_INDEX].text.strip()
+                    if len(cells) > config.PAID_STATUS_CELL_INDEX:
+                        paid_status = cells[config.PAID_STATUS_CELL_INDEX].text.strip()
                         logger.debug(f"Extracted paid status: '{paid_status}'")
                         return paid_status
                     else:
-                        logger.debug(f"Not enough cells for paid status (need index {PAID_STATUS_CELL_INDEX}, got {len(cells)} cells)")
+                        logger.debug(f"Not enough cells for paid status (need index {config.PAID_STATUS_CELL_INDEX}, got {len(cells)} cells)")
                 else:
                     logger.debug("No rows found in applicant details table")
             else:
@@ -445,8 +452,8 @@ def _parse_children_from_attendee_table(soup: BeautifulSoup) -> list[Child]:
                     cells = row.find_all("td")
                     logger.debug(f"Attendee row has {len(cells)} cells")
                     
-                    if len(cells) < MIN_ATTENDEE_TABLE_CELLS:
-                        logger.debug(f"Skipping attendee row {row_index + 1} - insufficient cells (need {MIN_ATTENDEE_TABLE_CELLS}, got {len(cells)})")
+                    if len(cells) < config.MIN_ATTENDEE_TABLE_CELLS:
+                        logger.debug(f"Skipping attendee row {row_index + 1} - insufficient cells (need {config.MIN_ATTENDEE_TABLE_CELLS}, got {len(cells)})")
                         continue
                     
                     child = _parse_child_from_row(cells)

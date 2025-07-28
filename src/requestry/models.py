@@ -3,6 +3,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import date as Date, datetime, time as Time
 
+from .domain import PhoneNumber
+
 @dataclass
 class Child:
     """Represents a child's data extracted from a booking."""
@@ -27,6 +29,11 @@ class Booking:
     booking_status: str | None = None
     paid_status: str | None = None
     children: list[Child] = field(default_factory=list)
+    
+    @property
+    def normalized_phone(self) -> PhoneNumber:
+        """Get normalized phone number."""
+        return PhoneNumber(self.phone or "")
 
 @dataclass
 class Event:
