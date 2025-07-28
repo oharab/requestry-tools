@@ -78,7 +78,7 @@ class ScraperService:
         response.raise_for_status()
 
         if "Invalid login attempt." in response.text:
-            raise ValueError("Invalid credentials.")
+            raise AuthenticationError("Invalid credentials provided")
 
         logger.info("Login successful.")
 
@@ -178,7 +178,7 @@ class AsyncScraperService:
         response.raise_for_status()
 
         if "Invalid login attempt." in response.text:
-            raise ValueError("Invalid credentials.")
+            raise AuthenticationError("Invalid credentials provided")
 
         logger.info("Login successful.")
 

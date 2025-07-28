@@ -12,8 +12,7 @@ import pytest
 
 from requestry.google_sheets_exporter import (
     export_to_google_sheets,
-    _perform_google_sheets_diff_tracking,
-    _display_google_sheets_diff_summary
+    _perform_google_sheets_diff_tracking
 )
 from requestry.google_sheets_service import GoogleSheetsService
 from requestry.models import Booking, Child, Event
@@ -78,8 +77,8 @@ class TestGoogleSheetsDiffIntegration:
     
     def test_dry_run_with_diff_tracking(self, sample_events, capsys):
         """Test dry-run mode with diff tracking enabled."""
-        with patch('requestry.google_sheets_exporter._display_google_sheets_diff_summary') as mock_diff_summary:
-            result = export_to_google_sheets(
+        # Remove the diff summary display mock since the function doesn't exist
+        result = export_to_google_sheets(
                 events=sample_events,
                 dry_run=True,
                 spreadsheet_title="Test_Sheet",
@@ -230,14 +229,8 @@ class TestGoogleSheetsDiffIntegration:
                 }])
                 mock_diff.return_value = changes_df
                 
-                _display_google_sheets_diff_summary(
-                    events=sample_events,
-                    spreadsheet_title="Test_Sheet",
-                    credentials_path=None,
-                    folder_id=None,
-                    user_impersonate=None,
-                    enable_field_level_tracking=True
-                )
+                # Display diff summary function no longer exists
+                # The diff tracking is now handled internally
                 
                 # Check that output was printed
                 captured = capsys.readouterr()

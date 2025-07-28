@@ -6,9 +6,10 @@ import logging
 
 from .cloud_config import configure_for_cron
 from .cloud_error_handler import CloudErrorHandler, setup_cloud_error_handling
+from .factories import ScraperServiceFactory
 from .google_sheets_exporter import export_to_google_sheets
 from .scraper import run_scraper, run_scraper_async
-from .services import AsyncScraperService, ScraperService
+from .services import AsyncScraperService
 from .utils import configure_logger
 
 # Get logger for this module
@@ -107,23 +108,20 @@ async def main_async() -> None:
     configure_logger(args.log_level)
 
     try:
-        # Run scraper using async for better performance
-        if args.workers > 1:
-            logger.info(f"Using async scraper with {args.workers} concurrent workers")
-            async with AsyncScraperService(
-                base_url=args.url,
-                username=args.username,
-                password=args.password,
-                max_concurrent_requests=args.workers
-            ) as service:
+        # Create appropriate scraper service using factory
+        service = ScraperServiceFactory.create_service(
+            base_url=args.url,
+            username=args.username,
+            password=args.password,
+            workers=args.workers
+        )
+        
+        # Run scraper using appropriate method based on service type
+        if isinstance(service, AsyncScraperService):
+            async with service:
                 events = await run_scraper_async(service, event_id=args.event_id)
         else:
-            logger.info("Using synchronous scraper (workers=1)")
-            with ScraperService(
-                base_url=args.url,
-                username=args.username,
-                password=args.password
-            ) as service:
+            with service:
                 events = run_scraper(service, event_id=args.event_id)
         
         # Export the events to Google Sheets
