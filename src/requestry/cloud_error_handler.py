@@ -3,7 +3,10 @@ from __future__ import annotations
 import sys
 from typing import Any
 
-from loguru import logger
+import logging
+
+# Get logger for this module
+logger = logging.getLogger(__name__)
 
 
 class CloudErrorHandler:

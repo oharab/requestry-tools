@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 import time
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
@@ -7,13 +8,17 @@ from typing import TYPE_CHECKING, Any
 import gspread
 import pandas as pd
 import tenacity
-from google.oauth2 import service_account
 from googleapiclient.discovery import build
 from googleapiclient.errors import HttpError
-from loguru import logger
+from gspread.utils import ValueInputOption
+
+from .cloud_auth import get_google_credentials, get_service_account_email
 
 if TYPE_CHECKING:
     from .models import Event
+
+# Get logger for this module
+logger = logging.getLogger(__name__)
 
 
 # Google Sheets API rate limiting configuration
@@ -36,7 +41,7 @@ def google_sheets_retry_decorator(func):
         stop=tenacity.stop_after_attempt(5),
         wait=tenacity.wait_exponential(multiplier=2, min=4, max=60),
         retry=tenacity.retry_if_exception(is_rate_limit_error),
-        before_sleep=tenacity.before_sleep_log(logger, "WARNING"),
+        before_sleep=lambda retry_state: logger.warning(f"Retrying after error: {retry_state.outcome.exception() if retry_state.outcome else 'Unknown error'}"),
         reraise=True
     )
     def wrapper(*args, **kwargs):
@@ -49,64 +54,35 @@ def google_sheets_retry_decorator(func):
 class GoogleSheetsService:
     """A service for managing Google Sheets operations."""
 
-    def __init__(self, credentials_path: str | None = None, folder_id: str | None = None, user_impersonate: str | None = None) -> None:
+    def __init__(self, folder_id: str | None = None, user_impersonate: str | None = None, credentials_path: str | None = None) -> None:
         """
-        Initialize the Google Sheets service.
+        Initialize the Google Sheets service for cloud-first operation.
 
         Args:
-            credentials_path: Path to the service account JSON file. If None, uses default location.
             folder_id: Google Drive folder ID where sheets should be created.
             user_impersonate: Email of user to impersonate when creating files.
+            credentials_path: Path to service account JSON credentials file.
         """
-        self.credentials_path = credentials_path
         self.folder_id = folder_id
         self.user_impersonate = user_impersonate
-        self.client: gspread.Client | None = None
-        self.drive_service = None
+        self.credentials_path = credentials_path
+        self.client: gspread.Client = None  # type: ignore  # Will be set in _authenticate()
+        self.drive_service: Any = None  # type: ignore  # Will be set in _authenticate()
         self.credentials = None
+        self.service_account_email = None
         self._authenticate()
 
     def _authenticate(self) -> None:
-        """Authenticate with Google Sheets API using service account with optional user impersonation."""
+        """Authenticate with Google Sheets API using environment-appropriate credentials."""
         try:
-            if self.credentials_path:
-                # Use custom credentials path
-                logger.info(f"Authenticating with custom credentials: {self.credentials_path}")
-                base_credentials = service_account.Credentials.from_service_account_file(
-                    self.credentials_path,
-                    scopes=[
-                        'https://www.googleapis.com/auth/spreadsheets',
-                        'https://www.googleapis.com/auth/drive'
-                    ]
-                )
-                
-                # Apply user impersonation if specified
-                if self.user_impersonate:
-                    logger.info(f"Impersonating user: {self.user_impersonate}")
-                    self.credentials = base_credentials.with_subject(self.user_impersonate)
-                    # Create gspread client with impersonated credentials
-                    self.client = gspread.authorize(self.credentials)
-                else:
-                    self.credentials = base_credentials
-                    self.client = gspread.service_account(filename=self.credentials_path)
-            else:
-                # Use default service account authentication
-                logger.info("Authenticating with default service account")
-                base_credentials = service_account.Credentials.from_service_account_info(
-                    {},
-                    scopes=[
-                        'https://www.googleapis.com/auth/spreadsheets',
-                        'https://www.googleapis.com/auth/drive'
-                    ]
-                )
-                
-                if self.user_impersonate:
-                    logger.info(f"Impersonating user: {self.user_impersonate}")
-                    self.credentials = base_credentials.with_subject(self.user_impersonate)
-                    self.client = gspread.authorize(self.credentials)
-                else:
-                    self.credentials = base_credentials
-                    self.client = gspread.service_account()
+            # Get credentials based on environment (Cloud Run vs local)
+            self.credentials, self.service_account_email = get_google_credentials(
+                user_impersonate=self.user_impersonate,
+                credentials_path=self.credentials_path
+            )
+            
+            # Create gspread client
+            self.client = gspread.authorize(self.credentials)
             
             # Initialize Drive API service for shared drive support
             self.drive_service = build('drive', 'v3', credentials=self.credentials)
@@ -164,6 +140,8 @@ class GoogleSheetsService:
 
     def _find_existing_sheets(self, exact_title: str) -> list[gspread.Spreadsheet]:
         """Find existing spreadsheets with the exact title."""
+        if not self.client:
+            raise RuntimeError("Google Sheets client not initialized. Call _authenticate() first.")
         try:
             # Search for spreadsheets with the exact title
             all_sheets = self.client.list_spreadsheet_files()
@@ -285,7 +263,7 @@ class GoogleSheetsService:
         try:
             # This requires the Google Drive API
             # For now, we'll log the intention but not implement the move
-            logger.info(f"Would move spreadsheet to folder {folder_id} (requires Drive API)")
+            logger.info(f"Would move spreadsheet '{spreadsheet.title}' to folder {folder_id} (requires Drive API)")
         except Exception as e:
             logger.warning(f"Could not move spreadsheet to folder: {e}")
 
@@ -417,16 +395,15 @@ class GoogleSheetsService:
 
     def get_service_account_email(self) -> str:
         """Get the service account email for sharing purposes."""
-        if not self.client:
+        if not self.credentials:
             raise RuntimeError("Google Sheets client not authenticated")
         
-        try:
-            # Get the service account info
-            service_account_info = self.client.auth.service_account_email
-            return service_account_info
-        except Exception as e:
-            logger.error(f"Could not get service account email: {e}")
-            return "unknown@serviceaccount.com"
+        # Use the cached service account email if available
+        if hasattr(self, 'service_account_email') and self.service_account_email:
+            return self.service_account_email
+        
+        # Fallback to extracting from credentials
+        return get_service_account_email(self.credentials)
 
     def find_existing_spreadsheet(self, base_title: str) -> dict[str, str] | None:
         """
@@ -621,56 +598,7 @@ class GoogleSheetsService:
             logger.error(f"Error updating changes sheet: {e}")
             raise
 
-    def _add_changes_sheet(self, spreadsheet: gspread.Spreadsheet, changes_df: pd.DataFrame) -> None:
-        """
-        Add or update a Changes worksheet with diff tracking data.
-        
-        Args:
-            spreadsheet: The spreadsheet to add the changes sheet to
-            changes_df: DataFrame containing the changes data
-        """
-        try:
-            # Try to find existing Changes worksheet
-            changes_worksheet = None
-            try:
-                changes_worksheet = spreadsheet.worksheet("Changes")
-                logger.info("Found existing Changes worksheet - updating")
-            except gspread.WorksheetNotFound:
-                # Create new Changes worksheet with rate limiting
-                logger.info("Creating new Changes worksheet")
-                changes_worksheet = self._rate_limited_add_worksheet(spreadsheet, "Changes", 1000, 20)
-
-            # Convert DataFrame to list of lists for gspread
-            if changes_df.empty:
-                logger.warning("Changes DataFrame is empty - no data to export")
-                return
-
-            # Prepare data for upload
-            headers = changes_df.columns.tolist()
-            data_rows = []
-            
-            for _, row in changes_df.iterrows():
-                # Convert all values to strings and handle NaN/None
-                row_data = []
-                for value in row:
-                    if pd.isna(value) or value is None:
-                        row_data.append("")
-                    else:
-                        row_data.append(str(value))
-                data_rows.append(row_data)
-
-            # Combine headers and data
-            all_rows = [headers] + data_rows
-
-            # Clear existing content and update with new data using rate-limited calls
-            self._rate_limited_clear_worksheet(changes_worksheet)
-            if all_rows:
-                self._rate_limited_update_worksheet(changes_worksheet, all_rows)
-                logger.info(f"Updated Changes worksheet with {len(data_rows)} change records (plus header)")
-
-        except Exception as e:
-            logger.error(f"Error adding changes sheet: {e}")
-            raise
+    # Removed duplicate _add_changes_sheet method - functionality is handled by _update_changes_sheet
 
     @google_sheets_retry_decorator
     def _rate_limited_clear_worksheet(self, worksheet: gspread.Worksheet) -> None:
@@ -688,7 +616,10 @@ class GoogleSheetsService:
             logger.info("Large dataset detected - using batch updates")
             self._batch_update_worksheet(worksheet, rows)
         else:
-            worksheet.update(rows, value_input_option='USER_ENTERED')
+            # Clear the worksheet first, then update with all data
+            worksheet.clear()
+            if rows:
+                worksheet.update(values=rows, value_input_option=ValueInputOption.user_entered)
 
     def _batch_update_worksheet(self, worksheet: gspread.Worksheet, rows: list[list[Any]], batch_size: int = 1000) -> None:
         """Update worksheet in batches to reduce API calls."""
@@ -713,7 +644,7 @@ class GoogleSheetsService:
     def _rate_limited_batch_update(self, worksheet: gspread.Worksheet, range_name: str, values: list[list[Any]]) -> None:
         """Perform a single batch update with rate limiting."""
         logger.debug(f"Batch updating range {range_name} with {len(values)} rows")
-        worksheet.update(range_name, values, value_input_option='USER_ENTERED')
+        worksheet.update(range_name=range_name, values=values, value_input_option=ValueInputOption.user_entered)
 
     @google_sheets_retry_decorator
     def _rate_limited_add_worksheet(self, spreadsheet: gspread.Spreadsheet, title: str, rows: int, cols: int) -> gspread.Worksheet:

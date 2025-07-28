@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-Requestry is a Python library for extracting and parsing event booking data from HTML pages. It provides robust data extraction capabilities for event management systems, focusing on scraping event information, bookings, and attendee details.
+Requestry is a **cloud-first Python application** for extracting and parsing event booking data from HTML pages and exporting to Google Sheets. It runs exclusively in Google Cloud Run environments and provides robust data extraction capabilities for event management systems, focusing on scraping event information, bookings, and attendee details with Google Sheets integration.
 
 ## Core Architecture
 
@@ -39,12 +39,12 @@ The diff tracking module implements Change Data Capture (CDC) functionality:
 - **RecordKey**: Composite key for uniquely identifying records (event_id, booking_id, child_name)
 - **ChangeRecord**: Represents detected changes with field-level details
 - **ChangeType**: Enum for INSERT, UPDATE, DELETE operations
-- **Multi-sheet comparison**: Reads and compares all Excel sheets (not just the first sheet)
+- **Multi-sheet comparison**: Reads and compares all sheets from previous exports (Google Sheets and legacy Excel files)
 - **Comprehensive phone normalization**: Handles UK, international (+44, 44), and various formats
 - **Value normalization**: Treats "None", "NA", "N/A" strings as equivalent to null values
 - **Historical preservation**: Maintains historical Changes sheet data between runs
 - Tracks field-level changes for detailed audit trails
-- Exports changes to a dedicated "Changes" sheet in Excel and Google Sheets outputs
+- Exports changes to a dedicated "Changes" sheet in Google Sheets outputs
 - Configurable field-level tracking and comprehensive error handling
 - **100% accuracy**: Eliminates false positive changes through improved comparison logic
 
@@ -63,40 +63,61 @@ uv run pytest --cov=src/requestry --cov-report=term-missing
 # Run specific test file
 uv run pytest tests/test_parser.py -v
 
-# Run the application
+# Show all available command-line options
 uv run requestry --help
 
-# Run scraper for all events (async with 5 workers by default)
-uv run requestry
+# Basic scraper run (all core arguments required)
+uv run requestry \
+    --url https://requestryadmin.barnsley.gov.uk/ \
+    --username your_username \
+    --password your_password \
+    --credentials-file /path/to/service-account.json \
+    --user-impersonate user@domain.com \
+    --drive-folder-id your_folder_id
 
-# Run scraper with custom number of concurrent workers
-uv run requestry --workers 10
-
-# Run synchronous scraper (single worker)
-uv run requestry --workers 1
+ \
 
 # Run scraper for specific event ID (useful for testing)
-uv run requestry --event-id 48139
+uv run requestry \
+    --url https://requestryadmin.barnsley.gov.uk/ \
+    --username your_username \
+    --password your_password \
+    --credentials-file /path/to/service-account.json \
+    --user-impersonate user@domain.com \
+    --drive-folder-id your_folder_id \
+    --event-id 48139 \
+    --log-level DEBUG
 
-# Run with dry-run mode (show detailed data summary instead of creating Excel file)
-uv run requestry --dry-run
+# Run with custom number of concurrent workers
+uv run requestry \
+    --url https://requestryadmin.barnsley.gov.uk/ \
+    --username your_username \
+    --password your_password \
+    --credentials-file /path/to/service-account.json \
+    --user-impersonate user@domain.com \
+    --drive-folder-id your_folder_id \
+    --workers 10
 
-# Run with debug logging
-uv run requestry --log-level DEBUG
+# Run synchronous scraper (single worker)
+uv run requestry \
+    --url https://requestryadmin.barnsley.gov.uk/ \
+    --username your_username \
+    --password your_password \
+    --credentials-file /path/to/service-account.json \
+    --user-impersonate user@domain.com \
+    --drive-folder-id your_folder_id \
+    --workers 1
 
-# Export to Google Sheets (requires Google Cloud setup)
-uv run requestry --google-sheets --workers 6
-
-# Export to Google Sheets for specific event
-uv run requestry --google-sheets --event-id 48144 --workers 6
-
-# Combine options for testing
-uv run requestry --event-id 48139 --dry-run --log-level DEBUG --workers 3
 
 # Diff tracking options
-uv run requestry --dry-run  # Shows diff summary if previous extract exists
-uv run requestry --disable-diff-tracking  # Disable change detection
-uv run requestry --disable-field-level-tracking  # Only track record-level changes
+uv run requestry \
+    --url https://requestryadmin.barnsley.gov.uk/ \
+    --username your_username \
+    --password your_password \
+    --credentials-file /path/to/service-account.json \
+    --user-impersonate user@domain.com \
+    --drive-folder-id your_folder_id \
+    --disable-diff-tracking  # Disable change detection
 ```
 
 ## Key Technical Details
@@ -120,10 +141,9 @@ The parser relies on specific HTML structures:
 - Tests rely on actual HTML files: `EventBooking_Index_48139.html`, `EventBooking_View_108568.html`, `Event.html`
 - Tests cover all parser functions, error handling, and edge cases
 
-### Export Functionality
-- **Excel export** via `excel_exporter.py` using pandas and openpyxl
-- **Google Sheets export** via `google_sheets_exporter.py` and `google_sheets_service.py`
-- Enhanced dry-run mode with detailed statistics, event breakdowns, and sample data display
+### Export Functionality (Cloud-First)
+- **Google Sheets export only** via `google_sheets_exporter.py` and `google_sheets_service.py`
+- **Cloud Run exclusive**: Application only runs in Google Cloud Run environment
 - Null-safe sheet naming with fallback to Event_ID format
 - Comprehensive data validation to prevent export errors
 - **Phone number formatting**: Preserves phone numbers as strings (prefixed with apostrophe) to prevent conversion to scientific notation
@@ -135,9 +155,9 @@ The parser relies on specific HTML structures:
 
 ## Dependencies
 - **beautifulsoup4 + lxml**: HTML parsing
-- **loguru**: Comprehensive logging throughout the application
+- **google-cloud-logging**: Native Google Cloud Logging integration for cloud-first logging
 - **httpx**: HTTP client for both sync and async web requests
-- **pandas + openpyxl**: Excel export functionality
+- **pandas**: Data processing for Google Sheets export
 - **gspread**: Google Sheets API client
 - **google-api-python-client**: Google Drive API for shared drive support
 - **google-auth**: OAuth2 authentication for Google services
@@ -162,38 +182,113 @@ The parser relies on specific HTML structures:
 
 ## Configuration
 
-### Environment Variables
+### Configuration Methods
+
+#### Command-Line Interface (Recommended)
+The application uses explicit command-line arguments for all configuration:
+
 ```bash
-# Required for scraping
+# Required arguments
+--url https://requestryadmin.barnsley.gov.uk/     # Requestry admin URL
+--username your_username                           # Login username  
+--password your_password                           # Login password
+--credentials-file /path/to/service-account.json   # Google service account JSON file
+
+# Optional arguments
+--drive-folder-id your_folder_id                  # Google Drive folder ID
+--user-impersonate user@domain.com                # User email for impersonation  
+--cloud-project your-project-id                   # Google Cloud project ID
+--sheets-title "Custom_Title"                     # Google Sheets document title
+--workers 10                                      # Number of concurrent workers
+--log-level DEBUG                                 # Logging level
+--disable-diff-tracking                           # Disable change detection
+```
+
+#### Environment Variables (Web Service Only)
+For Cloud Run web service deployment, configuration is provided via environment variables:
+
+```bash
+# Required for web service
 REQUESTRY_URL=https://requestryadmin.barnsley.gov.uk/
 REQUESTRY_USERNAME=your_username
 REQUESTRY_PASSWORD=your_password
 
-# Google Sheets export (optional)
-GOOGLE_SHEETS_CREDENTIALS_PATH=requestry-credentials.json
+# Required for Google Sheets export (Cloud Run web service)
+GOOGLE_APPLICATION_CREDENTIALS=/etc/secrets/credentials.json  # Path to mounted service account key file
 GOOGLE_DRIVE_FOLDER_ID=your_drive_folder_id
 GOOGLE_SHEETS_TITLE=Requestry_Data
-GOOGLE_USER_IMPERSONATE=user@domain.com
+GOOGLE_USER_IMPERSONATE=user@domain.com  # Required for proper file ownership and domain-wide delegation
 GOOGLE_CLOUD_PROJECT=your-project-id
 
-# Diff tracking configuration (optional)
-ENABLE_DIFF_TRACKING=true  # Enable/disable diff tracking (default: true)
-ENABLE_FIELD_LEVEL_TRACKING=true  # Enable field-level change tracking (default: true)
-
-# Parquet caching configuration (optional)
-ENABLE_PARQUET_CACHE=true  # Enable parquet file caching for faster testing (default: false)
-PARQUET_CACHE_FILE=requestry_cache.parquet  # Cache file path (default: requestry_cache.parquet)
+# Note: Use Google Secret Manager to securely mount service account JSON key
+# Web service converts environment variables to command-line arguments internally
 ```
 
+### Logging Configuration
+
+The application uses cloud-first logging that automatically adapts to the deployment environment:
+
+#### Cloud Run Logging (Production)
+When running in Google Cloud Run, the application automatically uses Google Cloud Logging for native integration:
+
+- **Native Cloud Logging**: Uses `google-cloud-logging` library for direct integration with Google Cloud Logging
+- **Automatic Setup**: Cloud Logging client automatically configures handlers and formatters
+- **No Duplicate Messages**: Clears existing handlers before setup to prevent message duplication
+- **Structured Logging**: Logs are automatically structured and indexed by Google Cloud Logging
+- **Proper Severity Mapping**: Python logging levels map directly to Cloud Logging severity levels
+- **Rich Context**: Includes module name, function name, line numbers, and custom context
+- **Resource Attribution**: Logs are automatically attributed to the correct Cloud Run service and revision
+- **Request Context**: Web service logs include client IP, user agent, and request parameters
+
+#### Local Development Logging
+For local development, the application uses standard Python logging:
+
+- **Human-Readable Format**: Timestamp + module + level + function:line + message format
+- **File Logging**: Logs written to file with configurable rotation
+- **Console Output**: Standard error output for immediate feedback
+- **Fallback Support**: Graceful fallback if Cloud Logging setup fails
+
+#### Environment Detection
+The application automatically detects the Cloud Run environment using:
+- `K_SERVICE` environment variable (Cloud Run service name)
+- `CLOUD_RUN_SERVICE` environment variable (alternative detection)
+
+#### Log Levels
+- **Web Service**: Uses `INFO` level by default for production-appropriate verbosity
+- **Scraper Application**: Configurable via `--log-level` parameter (DEBUG, INFO, WARNING, ERROR, CRITICAL)
+
+#### Cloud Logging Integration
+In Cloud Run, logs automatically appear in:
+- **Google Cloud Console** → Logging → Logs Explorer
+- **Native Integration**: Logs appear with proper Cloud Run resource attribution
+- **Filter by severity**: Use the severity dropdown (INFO, WARNING, ERROR, CRITICAL)
+- **Search by module**: Filter logs by specific modules (e.g., `requestry.cloud_auth`)
+- **Structured queries**: Native Cloud Logging query language support
+- **Request tracing**: Automatic correlation with Cloud Run request traces
+
 ### Command Line Options
-- `--workers N`: Number of concurrent workers (default: 5)
-- `--event-id ID`: Process only specific event ID
-- `--dry-run`: Display data summary instead of creating Excel file
-- `--google-sheets`: Export to Google Sheets instead of Excel
+
+#### Required Arguments
+- `--url URL`: Requestry admin URL (e.g., https://requestryadmin.barnsley.gov.uk/)
+- `--username USERNAME`: Requestry login username
+- `--password PASSWORD`: Requestry login password  
+- `--credentials-file PATH`: Path to Google service account JSON credentials file
+
+#### Optional Arguments
+- `--drive-folder-id ID`: Google Drive folder ID where sheets should be created
+- `--user-impersonate EMAIL`: Email of Google Workspace user to impersonate for file ownership
+- `--cloud-project ID`: Google Cloud project ID
+- `--sheets-title TITLE`: Base title for Google Sheets document (default: Requestry_Data)
+
+#### Application Behavior
+- `--workers N`: Number of concurrent workers for async processing (default: 5)
+- `--event-id ID`: Process only specific event ID instead of all events
 - `--log-level LEVEL`: Set logging level (DEBUG, INFO, WARNING, ERROR, CRITICAL)
+
+#### Diff Tracking Options
 - `--disable-diff-tracking`: Disable change detection and diff tracking
 - `--disable-field-level-tracking`: Only track record-level changes (not field-level)
-- `--clear-cache`: Clear the parquet cache file before running
+
 
 ## Google Sheets Integration
 
@@ -201,7 +296,26 @@ PARQUET_CACHE_FILE=requestry_cache.parquet  # Cache file path (default: requestr
 1. **Google Cloud Project** with Sheets API and Drive API enabled
 2. **Service Account** with domain-wide delegation enabled
 3. **Google Workspace Admin** access to configure delegation
-4. **Service Account Key** downloaded as JSON file
+4. **Service Account Key** downloaded as JSON file (for local development only)
+
+### Authentication Models
+
+#### Local Development
+- Uses service account JSON key file specified in `GOOGLE_APPLICATION_CREDENTIALS`
+- Requires the credentials file to be present in the local environment
+- Supports user impersonation via `GOOGLE_USER_IMPERSONATE` (required for domain-wide delegation)
+
+#### Cloud Run Deployment (Recommended)
+- Uses Google Secret Manager to securely mount service account JSON key as a file
+- `GOOGLE_APPLICATION_CREDENTIALS` points to mounted secret file (e.g., `/etc/secrets/credentials.json`)
+- Environment automatically detected using Cloud Run-specific environment variables
+- Supports user impersonation via `GOOGLE_USER_IMPERSONATE` (required for Google Workspace APIs)
+- **Security Best Practice**: Credentials stored in Secret Manager, not in container or environment variables
+
+#### Legacy Support
+- Fallback support for `GOOGLE_APPLICATION_CREDENTIALS_JSON` environment variable
+- Not recommended for production due to security concerns
+- Use Secret Manager approach instead
 
 ### Google Cloud Console Setup
 1. Create or select a Google Cloud project
@@ -233,14 +347,85 @@ PARQUET_CACHE_FILE=requestry_cache.parquet  # Cache file path (default: requestr
 - **Concurrent Processing**: Supports multiple workers for faster data processing
 - **Pre-loading Strategy**: Loads existing Changes data before export to prevent race conditions
 
+## Web Service Interface
+
+### HTML Configuration Form
+The web service provides a user-friendly web interface for configuring and running the scraper:
+- **GET `/`**: Presents an HTML configuration form with all scraper options
+- **POST `/`**: Processes form submissions and runs the scraper
+- **GET `/health`**: Health check endpoint for Cloud Run
+
+### Form Features
+- **Styled Interface**: Modern HTML form with CSS styling and responsive design
+- **Form Validation**: Client-side validation for required fields
+- **Real-time Feedback**: JavaScript async submission with status updates
+- **Password Security**: Passwords are not stored or logged
+- **Progress Indicators**: Visual feedback during scraper execution
+
+### Form Sections
+1. **🔐 Authentication Settings**
+   - Requestry URL (required)
+   - Username and Password (required)
+
+2. **☁️ Google Cloud Settings**
+   - Google Drive Folder ID
+   - User Impersonate Email
+   - Google Sheets Title
+
+3. **⚙️ Scraper Options**
+   - Concurrent Workers (1-10)
+   - Log Level (ERROR, WARNING, INFO, DEBUG)
+   - Event ID (optional, for testing specific events)
+
+4. **📊 Data Tracking Options**
+   - Disable Diff Tracking checkbox
+   - Disable Field-Level Tracking checkbox
+
+### Form Usage
+1. Navigate to the Cloud Run service URL in a web browser
+2. Fill in the authentication credentials and any optional settings
+3. Click "🚀 Run Scraper" to start the process
+4. Monitor progress through real-time status updates
+5. View results or error messages in the status area
+
 ## Google Cloud Deployment and Scheduling
 
-### Cloud Run Deployment
-The application includes a web service wrapper (`web_service.py`) for Google Cloud Run deployment:
-- HTTP endpoints for triggering scraper runs
-- Automatic Google Sheets mode in cloud environment
-- Configurable via query parameters (workers, event_id, dry_run, log_level)
-- Environment variable configuration for credentials and settings
+### Automated Deployment Script
+
+The project includes an automated deployment script (`deploy.py`) that handles the complete Cloud Run deployment process:
+
+```bash
+# Quick deployment
+cp .env.example .env
+# Edit .env with your configuration
+python deploy.py
+```
+
+**What the script does:**
+- ✅ Loads configuration from `.env` file
+- ✅ Enables required Google Cloud APIs
+- ✅ Creates/verifies service account with proper IAM roles
+- ✅ Verifies permissions for existing service accounts
+- ✅ Creates/updates secrets in Google Secret Manager
+- ✅ Builds Docker image using Cloud Build
+- ✅ Deploys to Cloud Run with proper configuration and service account
+- ✅ Provides service URL and setup instructions
+
+**Security features:**
+- 🔐 Passwords stored in Secret Manager (not environment variables)
+- 🔐 Service account key mounted as file (not in environment)
+- 🔐 Dedicated service account with minimal required permissions
+- 🔐 Automatic IAM role verification and assignment
+- 🔐 Permission validation for existing service accounts
+- 🔐 No sensitive data in container images
+
+See `DEPLOYMENT.md` for detailed deployment instructions.
+
+### Cloud Run Service
+The application includes a web service wrapper (`web_service.py`) for Cloud Run deployment:
+- HTTP endpoints for triggering scraper runs via web form or API
+- Form-based configuration with environment variable fallbacks
+- Modern web interface for non-technical users
 
 ### Deployment Steps
 
@@ -255,22 +440,36 @@ The application includes a web service wrapper (`web_service.py`) for Google Clo
 gcloud services enable run.googleapis.com
 gcloud services enable cloudbuild.googleapis.com
 gcloud services enable cloudscheduler.googleapis.com
+gcloud services enable secretmanager.googleapis.com
 ```
 
-#### 3. Build and Deploy
+#### 3. Setup Service Account Credentials with Secret Manager
+```bash
+# Create a secret for the service account JSON key
+gcloud secrets create requestry-service-account-key --data-file=path/to/your/service-account-key.json
+
+# Grant Cloud Run service account access to the secret
+PROJECT_NUMBER=$(gcloud projects describe YOUR_PROJECT_ID --format="value(projectNumber)")
+gcloud secrets add-iam-policy-binding requestry-service-account-key \
+    --member="serviceAccount:${PROJECT_NUMBER}-compute@developer.gserviceaccount.com" \
+    --role="roles/secretmanager.secretAccessor"
+```
+
+#### 4. Build and Deploy
 ```bash
 # Build Docker image using Cloud Build
 gcloud builds submit --tag gcr.io/YOUR_PROJECT_ID/requestry
 
-# Deploy to Cloud Run
+# Deploy to Cloud Run with mounted secret
 gcloud run deploy requestry-scraper \
     --image gcr.io/YOUR_PROJECT_ID/requestry \
     --region europe-west2 \
     --allow-unauthenticated \
-    --set-env-vars="REQUESTRY_URL=https://requestryadmin.barnsley.gov.uk/,REQUESTRY_USERNAME=your_username,REQUESTRY_PASSWORD=your_password,GOOGLE_SHEETS_CREDENTIALS_PATH=requestry-credentials.json,GOOGLE_DRIVE_FOLDER_ID=your_folder_id,GOOGLE_SHEETS_TITLE=Requestry_Data,GOOGLE_USER_IMPERSONATE=user@domain.com,GOOGLE_CLOUD_PROJECT=your_project_id"
+    --set-env-vars="REQUESTRY_URL=https://requestryadmin.barnsley.gov.uk/,REQUESTRY_USERNAME=your_username,REQUESTRY_PASSWORD=your_password,GOOGLE_DRIVE_FOLDER_ID=your_folder_id,GOOGLE_SHEETS_TITLE=Requestry_Data,GOOGLE_USER_IMPERSONATE=user@domain.com,GOOGLE_CLOUD_PROJECT=your_project_id,GOOGLE_APPLICATION_CREDENTIALS=/etc/secrets/credentials.json" \
+    --update-secrets="/etc/secrets/credentials.json=requestry-service-account-key:latest"
 ```
 
-#### 4. Test Deployment
+#### 5. Test Deployment
 ```bash
 # Get the service URL from deployment output, then trigger manually
 curl -X POST https://your-service-url.run.app
@@ -314,17 +513,23 @@ gcloud scheduler jobs run requestry-morning --location=europe-west2
 - `REQUESTRY_URL`: Target scraping URL
 - `REQUESTRY_USERNAME`: Login username
 - `REQUESTRY_PASSWORD`: Login password
-- `GOOGLE_SHEETS_CREDENTIALS_PATH`: Path to service account JSON (should be in container)
 - `GOOGLE_DRIVE_FOLDER_ID`: Target Google Drive folder ID
 - `GOOGLE_SHEETS_TITLE`: Base title for spreadsheets
-- `GOOGLE_USER_IMPERSONATE`: Email for user impersonation
+- `GOOGLE_USER_IMPERSONATE`: Email for user impersonation (required for domain-wide delegation)
 - `GOOGLE_CLOUD_PROJECT`: Google Cloud project ID
+- `GOOGLE_APPLICATION_CREDENTIALS`: Path to mounted service account JSON key file (e.g., `/etc/secrets/credentials.json`)
+
+**Note**: Use Google Secret Manager to securely mount the service account JSON key. This approach is more secure than storing credentials in environment variables.
 
 #### Service Account for Cloud Run
-The service account needs the following roles:
+The Cloud Run service account needs the following roles:
+- **Google Sheets API access**: Automatically granted to the default service account
+- **Google Drive API access**: For accessing shared drives and folders
+- **Domain-wide delegation**: If using user impersonation
+
+**For deployment**, the deploying user/service account needs:
 - Cloud Run Admin (for deployment)
 - Service Account User (for running as service account)
-- Storage Admin (for accessing credentials file)
 
 #### Scheduler Job Configuration
 - **Schedule Format**: Cron format (minute hour day month weekday)
@@ -335,10 +540,14 @@ The service account needs the following roles:
 ### Production Considerations
 
 #### Security Best Practices
-1. Store credentials securely using Google Secret Manager
-2. Use least-privilege IAM roles
-3. Enable Cloud Run security features (CPU allocation, concurrency limits)
-4. Monitor service logs and set up alerting
+1. **Use Google Secret Manager**: Store service account JSON keys as secrets, not environment variables
+   - Credentials are encrypted at rest and in transit
+   - Access is controlled via IAM policies
+   - Automatic secret rotation support
+   - No credentials stored in container images or environment variables
+2. **Least-privilege IAM roles**: Grant only necessary permissions to service accounts
+3. **Enable Cloud Run security features**: Configure CPU allocation, concurrency limits, and VPC controls
+4. **Monitor service logs and set up alerting**: Track authentication failures and API usage
 
 #### Performance Optimization
 1. Adjust Cloud Run memory and CPU allocation based on usage
@@ -383,9 +592,9 @@ The diff tracking system implements Change Data Capture (CDC) functionality to d
 
 ### How It Works
 1. **Record Identification**: Each record is uniquely identified by a composite key: `(event_id, booking_id, child_name)`
-   - Child-level records: `(event_id, booking_id, child_name)` - matches Excel export structure
+   - Child-level records: `(event_id, booking_id, child_name)` - matches Google Sheets export structure
 
-2. **Multi-Sheet Comparison**: Compares current extract with **all sheets** from previous Excel/Google Sheets files:
+2. **Multi-Sheet Comparison**: Compares current extract with **all sheets** from previous Google Sheets files (and legacy Excel files):
    - **Multi-sheet reading**: Reads all data sheets (excluding Changes sheet) for comprehensive comparison
    - **Accurate counting**: Compares complete datasets (e.g., 534 vs 534 records instead of 534 vs 39)
    - **Eliminates false positives**: Reduces false INSERT records from 905+ to 0 when data is identical
@@ -402,12 +611,12 @@ The diff tracking system implements Change Data Capture (CDC) functionality to d
    - **DELETE**: Records present in previous extract but missing in current
 
 5. **Historical Preservation**: Maintains complete audit trails:
-   - **Excel**: Pre-loads existing Changes sheet before writing new file
    - **Google Sheets**: Pre-loads Changes worksheet data before export starts
+   - **Legacy Excel support**: Can read existing Excel files for historical comparison
    - **No Changes Records**: Adds timestamped "NO_CHANGES" entries when no differences detected
    - **Append-only**: New changes are appended to existing historical data
 
-6. **Export Integration**: Automatically adds/updates "Changes" sheet in both Excel and Google Sheets exports with:
+6. **Export Integration**: Automatically adds/updates "Changes" sheet in Google Sheets exports with:
    - Timestamp of each change
    - Change type (INSERT/UPDATE/DELETE/NO_CHANGES)
    - Record identification details
@@ -423,7 +632,6 @@ ENABLE_FIELD_LEVEL_TRACKING=true  # Default: true
 # Command line options
 --disable-diff-tracking  # Turn off all change detection
 --disable-field-level-tracking  # Only track record-level changes
---dry-run  # Shows diff summary without creating files
 ```
 
 ### Use Cases
@@ -438,7 +646,7 @@ The Changes sheet includes columns like:
 - `Timestamp`: When the change was detected
 - `Change Type`: INSERT, UPDATE, DELETE, or NO_CHANGES
 - `Event ID`, `Booking ID`, `Child Name`: Record identification
-- `Record Type`: "Child" (matches Excel export structure)
+- `Record Type`: "Child" (matches Google Sheets export structure)
 - `Field Name`: Which field changed (for UPDATEs)
 - `Old Value`, `New Value`: Before and after values (with normalized phone formats)
 
@@ -451,7 +659,7 @@ The Changes sheet includes columns like:
 - **String Normalization**: Treats these as equivalent to `None`:
   - Empty strings `""`
   - String variants: `"None"`, `"none"`, `"NULL"`, `"null"`, `"N/A"`, `"n/a"`, `"NA"`, `"na"`
-- **Multi-Format Support**: Handles data from Excel (strings) and Google Sheets (integers/floats)
+- **Multi-Format Support**: Handles data from legacy Excel files (strings) and Google Sheets (integers/floats)
 - **Zero False Positives**: Improved comparison logic eliminates incorrect change detection
 
 ### Performance Considerations
@@ -491,81 +699,6 @@ Google Sheets API has strict rate limits. The system implements comprehensive ra
 - **Batch Processing**: Automatically splits large updates into 1000-row batches
 - **Graceful Degradation**: Continues operation even if some API calls fail
 
-## Parquet Caching for Testing
-
-### Overview
-The parquet caching system allows you to save scraped data to a local parquet file for faster testing and development. When enabled, the scraper will:
-1. Check for an existing cache file before running
-2. Load data from cache if available (skipping the scraping process)
-3. Save freshly scraped data to cache for future use
-
-This significantly speeds up testing workflows by avoiding repeated network requests to the same data.
-
-### Configuration
-Enable parquet caching by setting the environment variable:
-```bash
-ENABLE_PARQUET_CACHE=true
-```
-
-Optionally specify a custom cache file path:
-```bash
-PARQUET_CACHE_FILE=custom_cache.parquet
-```
-
-### Usage Examples
-
-#### Enable Caching for Testing
-```bash
-# Set environment variable
-export ENABLE_PARQUET_CACHE=true
-
-# First run - scrapes data and saves to cache
-uv run requestry --dry-run --log-level DEBUG
-
-# Subsequent runs - loads from cache (much faster)
-uv run requestry --dry-run --log-level DEBUG
-```
-
-#### Clear Cache When Needed
-```bash
-# Clear cache and run fresh scrape
-uv run requestry --clear-cache --dry-run
-
-# Or manually delete the cache file
-rm requestry_cache.parquet
-```
-
-#### Cache for Specific Event Testing
-```bash
-export ENABLE_PARQUET_CACHE=true
-
-# Cache specific event data
-uv run requestry --event-id 48139 --dry-run
-
-# Test different export formats with cached data
-uv run requestry --google-sheets --dry-run
-uv run requestry --disable-diff-tracking --dry-run
-```
-
-### Cache File Format
-- **Format**: Apache Parquet (compressed, columnar storage)
-- **Dependency**: Requires `pyarrow` package (automatically installed)
-- **Structure**: Flattened data similar to Excel export format
-- **Size**: Typically much smaller than JSON/CSV equivalents
-- **Compatibility**: Can be read by pandas, Apache Spark, and other analytics tools
-
-### Development Workflow Benefits
-1. **Faster Iteration**: Skip network requests during development
-2. **Offline Testing**: Test export logic without server access
-3. **Consistent Data**: Same dataset for reproducible testing
-4. **Format Testing**: Test different output formats quickly
-5. **Debug Friendly**: Inspect cached data with pandas
-
-### Cache Limitations
-- Cache is based on successful scraper runs only
-- No automatic cache invalidation (manual clearing required)
-- Single cache file per configuration (not per event)
-- Cache doesn't include real-time server state changes
 
 ## Troubleshooting
 
@@ -573,7 +706,6 @@ uv run requestry --disable-diff-tracking --dry-run
 1. **Login failures**: Check REQUESTRY_USERNAME and REQUESTRY_PASSWORD environment variables
 2. **Parsing errors**: Use --log-level DEBUG to see detailed extraction information
 3. **Performance issues**: Adjust --workers parameter based on system capabilities
-4. **Data validation**: Use --dry-run to preview data before export
 5. **Google Sheets authentication**: Verify service account JSON file and domain-wide delegation setup
 6. **Drive quota errors**: Check Google Drive storage quota or service account permissions
 7. **Shared drive access**: Ensure service account is added to shared drive with appropriate permissions
@@ -582,21 +714,20 @@ uv run requestry --disable-diff-tracking --dry-run
 10. **Slow Google Sheets operations**: Rate limiting adds ~0.75s delay between API calls for compliance
 
 ### Debugging Tips
-- Use --dry-run with --log-level DEBUG for comprehensive troubleshooting
+- Use --log-level DEBUG for comprehensive troubleshooting
 - Single event testing: --event-id for focused debugging
 - Check network connectivity and server response times
 - Monitor memory usage with high worker counts
 - For Google Sheets issues, verify service account email and permissions
-- **Diff tracking debugging**: Use --dry-run to see diff summary without creating files
-- **Phone number issues**: Check for format inconsistencies between Excel/Google Sheets
+- **Phone number issues**: Check for format inconsistencies in Google Sheets data
 - **False positive changes**: Verify multi-sheet reading is working (check log for "Loading sheet" messages)
 - **Changes sheet issues**: Look for "Pre-loaded X existing change records" in logs
 - **Value normalization**: Enable DEBUG logging to see field-by-field comparison details
 
 ### Recent Improvements (Latest Version)
-- **Fixed multi-sheet diff tracking**: Now reads all Excel sheets instead of just the first sheet
+- **Fixed multi-sheet diff tracking**: Now reads all sheets from previous exports instead of just the first sheet
 - **Enhanced phone number normalization**: Supports international formats (+44, 44) and handles all data types
-- **Historical Changes preservation**: Maintains complete audit trail across runs for both Excel and Google Sheets
+- **Historical Changes preservation**: Maintains complete audit trail across runs for Google Sheets
 - **Zero false positives**: Improved comparison logic eliminates incorrect change detection
 - **Google Sheets integration**: Pre-loading strategy prevents race conditions in Changes worksheet
 - **String value consistency**: Treats "None", "NA", "N/A" variants as equivalent to null values

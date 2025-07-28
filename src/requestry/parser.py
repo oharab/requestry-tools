@@ -1,13 +1,16 @@
 from __future__ import annotations
 
+import logging
 from datetime import datetime
 from typing import Any, Generator
 
 from bs4 import BeautifulSoup, Tag
-from loguru import logger
 
 from .datetime_parser import DateTimeParser
 from .models import Booking, Child, Event
+
+# Get logger for this module
+logger = logging.getLogger(__name__)
 
 # Constants for parser validation
 MIN_EVENT_TABLE_CELLS = 3
@@ -88,7 +91,10 @@ def parse_events(soup: BeautifulSoup) -> Generator[Event, Any, None]:
 
         bookings_link = cells[-1].find("a", href=lambda href: href and "EventBooking/Index" in href)
         if bookings_link and isinstance(bookings_link, Tag) and "href" in bookings_link.attrs:
-            event_id = int(bookings_link["href"].split("/")[-1])
+            href = bookings_link["href"]
+            # Handle case where href might be a list or string
+            href_str = href[0] if isinstance(href, list) else href
+            event_id = int(href_str.split("/")[-1])
             logger.debug(f"Found event ID: {event_id}")
             logger.debug(f"Creating Event object: ID={event_id}, name='{name}', date='{formatted_date}', start='{start_time_str}', end='{end_time_str}'")
             yield Event(event_id=event_id, name=name, date=formatted_date, start_time=start_time, end_time=end_time)
@@ -123,7 +129,7 @@ def parse_event_details(soup: BeautifulSoup, event: Event) -> None:
     if header:
         logger.debug("Found event header")
         name_span = header.find("span")
-        if name_span:
+        if name_span and isinstance(name_span, Tag):
             name_text = name_span.get_text(strip=True)
             logger.debug(f"Raw header text: '{name_text}'")
             if "Bookings for " in name_text:
@@ -320,7 +326,7 @@ def _parse_paid_status(soup: BeautifulSoup) -> str:
             if tbody and isinstance(tbody, Tag):
                 logger.debug("Found tbody in applicant details table")
                 row = tbody.find("tr")
-                if row:
+                if row and isinstance(row, Tag):
                     cells = row.find_all("td")
                     logger.debug(f"Found {len(cells)} cells in applicant details row")
                     if len(cells) > PAID_STATUS_CELL_INDEX:

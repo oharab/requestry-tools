@@ -14,8 +14,7 @@ dependencies = [
     "beautifulsoup4",
     "lxml",
     "pandas",
-    "openpyxl",
-    "loguru",
+    "google-cloud-logging",
     "tenacity",
     "pytest-cov>=6.2.1",
     "gspread",
@@ -23,7 +22,6 @@ dependencies = [
     "google-auth-oauthlib",
     "google-auth-httplib2",
     "google-api-python-client",
-    "pyarrow",
 ]
 
 [project.scripts]

@@ -5,7 +5,10 @@ from __future__ import annotations
 from datetime import date, time
 from typing import Final
 
-from loguru import logger
+import logging
+
+# Get logger for this module
+logger = logging.getLogger(__name__)
 
 # Month name to number mapping
 MONTH_MAP: Final[dict[str, int]] = {

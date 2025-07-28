@@ -1,6 +1,6 @@
-# Requestry - Event Booking Data Extraction
+# Requestry - Cloud-First Event Booking Data Extraction
 
-A Python library for extracting and parsing event booking data from HTML pages. This project provides robust data extraction capabilities for event management systems.
+A **cloud-first Python application** for extracting and parsing event booking data from HTML pages and exporting to Google Sheets. This project runs exclusively in Google Cloud Run environments and provides robust data extraction capabilities for event management systems.
 
 ## Features
 
@@ -18,7 +18,7 @@ A Python library for extracting and parsing event booking data from HTML pages. 
 - **Google Cloud Ready**: Optimized for deployment as cron jobs on Google Cloud Platform
 - **Advanced Diff Tracking**: Change Data Capture (CDC) with 100% accuracy and historical preservation
 - **Phone Number Normalization**: Handles UK, international (+44, 44), and various data formats consistently
-- **Multi-sheet Comparison**: Reads all Excel/Google Sheets data for comprehensive change detection
+- **Multi-sheet Comparison**: Reads all Google Sheets data (and legacy Excel files) for comprehensive change detection
 - **Zero False Positives**: Improved comparison logic eliminates incorrect change detection
 
 ## Project Structure
@@ -31,12 +31,11 @@ requestry/
 │   ├── parser.py              # HTML parsing logic with debug logging
 │   ├── app.py                 # Application entry point with async support
 │   ├── config.py              # Configuration and credential validation
-│   ├── excel_exporter.py      # Excel export with enhanced dry-run mode
+│   ├── google_sheets_exporter.py  # Google Sheets export with enhanced dry-run mode
 │   ├── scraper.py             # Web scraping with sync/async support
 │   ├── services.py            # HTTP services with retry logic
 │   ├── datetime_parser.py     # Date/time parsing utilities
 │   ├── diff_tracker.py        # Change Data Capture (CDC) with advanced normalization
-│   ├── google_sheets_exporter.py  # Google Sheets export with diff tracking
 │   ├── google_sheets_service.py   # Google Sheets API service with rate limiting
 │   ├── cache.py               # Parquet caching for testing performance
 │   ├── cloud_config.py        # Google Cloud configuration and detection
@@ -90,7 +89,7 @@ uv run requestry --workers 1
 # Run scraper for a specific event ID only
 uv run requestry --event-id 48139
 
-# Run with dry-run mode (show detailed data summary instead of creating Excel file)
+# Run with dry-run mode (show detailed data summary instead of creating Google Sheets file)
 uv run requestry --dry-run
 
 # Run with debug logging
@@ -99,11 +98,11 @@ uv run requestry --log-level DEBUG
 # Combine options for testing
 uv run requestry --event-id 48139 --dry-run --log-level DEBUG --workers 3
 
-# Export to Google Sheets instead of Excel
-uv run requestry --google-sheets --workers 6
+# Cloud-first application - Google Sheets export is built-in (requires Google Cloud Run)
+uv run requestry --workers 6
 
-# Export specific event to Google Sheets
-uv run requestry --google-sheets --event-id 48144 --workers 6
+# Export specific event to Google Sheets  
+uv run requestry --event-id 48144 --workers 6
 
 # Diff tracking options
 uv run requestry --dry-run  # Shows diff summary if previous extract exists
@@ -326,7 +325,7 @@ The project follows Python best practices:
 - Monitor network connectivity and server response times
 - Check memory usage with high worker counts
 - **Diff tracking debugging**: Use `--dry-run` to see diff summary without creating files
-- **Phone number issues**: Check for format inconsistencies between Excel/Google Sheets
+- **Phone number issues**: Check for format inconsistencies in Google Sheets data
 - **False positive changes**: Verify multi-sheet reading is working (check log for "Loading sheet" messages)
 - **Changes sheet issues**: Look for "Pre-loaded X existing change records" in logs
 - **Value normalization**: Enable DEBUG logging to see field-by-field comparison details
@@ -414,8 +413,7 @@ See [CLAUDE.md](CLAUDE.md) for comprehensive deployment instructions, including:
 - **httpx**: HTTP client for sync/async requests
 - **loguru**: Comprehensive logging
 - **tenacity**: Retry logic with exponential backoff
-- **pandas**: Data manipulation for Excel export and diff tracking
-- **openpyxl**: Excel file generation
+- **pandas**: Data manipulation for Google Sheets export and diff tracking
 - **pyarrow**: Parquet file support for caching
 - **gspread**: Google Sheets API client
 - **google-api-python-client**: Google Drive API for shared drive support
@@ -426,9 +424,9 @@ See [CLAUDE.md](CLAUDE.md) for comprehensive deployment instructions, including:
 
 ### Recent Improvements
 
-- **Fixed multi-sheet diff tracking**: Now reads all Excel sheets instead of just the first sheet, eliminating 905+ false positive INSERT records
+- **Fixed multi-sheet diff tracking**: Now reads all sheets from previous exports instead of just the first sheet, eliminating 905+ false positive INSERT records
 - **Enhanced phone number normalization**: Supports international formats (+44, 44) and handles all data types (floats, strings, integers)
-- **Historical Changes preservation**: Maintains complete audit trail across runs for both Excel and Google Sheets
+- **Historical Changes preservation**: Maintains complete audit trail across runs for Google Sheets
 - **Zero false positives**: Improved comparison logic eliminates incorrect change detection (reduced from 129 false changes to 0)
 - **Google Sheets integration**: Pre-loading strategy prevents race conditions in Changes worksheet
 - **String value consistency**: Treats "None", "NA", "N/A" variants as equivalent to null values

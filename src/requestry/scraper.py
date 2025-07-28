@@ -1,9 +1,8 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from typing import TYPE_CHECKING, Any
-
-from loguru import logger
 
 from .config import BOOKING_DETAILS_URL, EVENT_BOOKING_URL, EVENTS_URL
 from .parser import (
@@ -17,6 +16,9 @@ from .parser import (
 if TYPE_CHECKING:
     from .models import Event
     from .services import AsyncScraperService, ScraperService
+
+# Get logger for this module
+logger = logging.getLogger(__name__)
 
 
 def run_scraper(service: ScraperService, event_id: int | None = None) -> list[Event]:

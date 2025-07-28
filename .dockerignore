@@ -28,6 +28,7 @@ wheels/
 venv/
 env/
 ENV/
+.venv/
 
 # IDE
 .vscode/
@@ -71,3 +72,4 @@ tmp/
 
 *credentials.json
 .env
+*_cache/

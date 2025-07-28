@@ -1,28 +1,28 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import time
 from typing import Any
 
 import httpx
 import tenacity
 from bs4 import BeautifulSoup, Tag
-from loguru import logger
 
-from .config import (
-    BASE_URL,
-    LOGIN_URL,
-    REQUESTRY_PASSWORD,
-    REQUESTRY_USERNAME,
-    REQUEST_DELAY_SECONDS,
-)
+from .config import REQUEST_DELAY_SECONDS
+
+# Get logger for this module
+logger = logging.getLogger(__name__)
 
 class ScraperService:
     """A service for handling HTTP requests to the Requestry system."""
 
-    def __init__(self) -> None:
+    def __init__(self, base_url: str, username: str, password: str) -> None:
         """Initializes the ScraperService."""
-        self.client = httpx.Client(base_url=BASE_URL, follow_redirects=True)
+        self.base_url = base_url
+        self.username = username
+        self.password = password
+        self.client = httpx.Client(base_url=base_url, follow_redirects=True)
         self.csrf_token: str | None = None
 
     def __enter__(self) -> ScraperService:
@@ -64,17 +64,17 @@ class ScraperService:
     def login(self) -> None:
         """Logs into the Requestry system."""
         logger.info("Attempting to log in...")
-        response = self.client.get(LOGIN_URL)
+        response = self.client.get("/Identity/Account/Login")
         response.raise_for_status()
         self.csrf_token = self._get_csrf_token(response.text)
 
         login_data = {
-            "Input.Email": REQUESTRY_USERNAME,
-            "Input.Password": REQUESTRY_PASSWORD,
+            "Input.Email": self.username,
+            "Input.Password": self.password,
             "__RequestVerificationToken": self.csrf_token,
         }
 
-        response = self.client.post(LOGIN_URL, data=login_data)
+        response = self.client.post("/Identity/Account/Login", data=login_data)
         response.raise_for_status()
 
         if "Invalid login attempt." in response.text:
@@ -107,14 +107,20 @@ class ScraperService:
 class AsyncScraperService:
     """An async service for handling HTTP requests to the Requestry system."""
 
-    def __init__(self, max_concurrent_requests: int = 5) -> None:
+    def __init__(self, base_url: str, username: str, password: str, max_concurrent_requests: int = 5) -> None:
         """
         Initializes the AsyncScraperService.
         
         Args:
+            base_url: Base URL for the Requestry system.
+            username: Login username.
+            password: Login password.
             max_concurrent_requests: Maximum number of concurrent requests to allow.
         """
-        self.client = httpx.AsyncClient(base_url=BASE_URL, follow_redirects=True)
+        self.base_url = base_url
+        self.username = username
+        self.password = password
+        self.client = httpx.AsyncClient(base_url=base_url, follow_redirects=True)
         self.csrf_token: str | None = None
         self.semaphore = asyncio.Semaphore(max_concurrent_requests)
         self.max_concurrent_requests = max_concurrent_requests
@@ -158,17 +164,17 @@ class AsyncScraperService:
     async def login(self) -> None:
         """Logs into the Requestry system."""
         logger.info("Attempting to log in...")
-        response = await self.client.get(LOGIN_URL)
+        response = await self.client.get("/Identity/Account/Login")
         response.raise_for_status()
         self.csrf_token = self._get_csrf_token(response.text)
 
         login_data = {
-            "Input.Email": REQUESTRY_USERNAME,
-            "Input.Password": REQUESTRY_PASSWORD,
+            "Input.Email": self.username,
+            "Input.Password": self.password,
             "__RequestVerificationToken": self.csrf_token,
         }
 
-        response = await self.client.post(LOGIN_URL, data=login_data)
+        response = await self.client.post("/Identity/Account/Login", data=login_data)
         response.raise_for_status()
 
         if "Invalid login attempt." in response.text:

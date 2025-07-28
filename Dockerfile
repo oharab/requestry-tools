@@ -12,13 +12,13 @@ COPY pyproject.toml ./
 COPY src/ ./src/
 RUN pip install --no-cache-dir -e .
 
-# Copy credentials file
-COPY requestry-credentials.json ./requestry-credentials.json
-
-# Set environment variables
-ENV GOOGLE_SHEETS_CREDENTIALS_PATH=/app/requestry-credentials.json
+# Set environment variables for Cloud Run
 ENV PYTHONUNBUFFERED=1
 ENV PORT=8080
 
-# Command to run the web service
+# Default command runs the web service for Cloud Run
+# The web service converts environment variables to CLI arguments internally
 CMD ["python", "-c", "from requestry.web_service import run_server; run_server()"]
+
+# For direct CLI usage (not through web service):
+# docker run image requestry --url ... --username ... --password ... --credentials-file ...

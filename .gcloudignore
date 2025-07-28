@@ -1,0 +1,111 @@
+# This file specifies files that are intentionally untracked by gcloud.
+# It has the same syntax as .gitignore, but applies only to gcloud commands.
+
+# Version control
+.git/
+.gitignore
+
+# Python build artifacts
+__pycache__/
+*.py[oc]
+*.pyo
+*.pyd
+.Python
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+*.whl
+
+# Virtual environments
+venv/
+env/
+ENV/
+.venv/
+.env/
+
+# Testing
+tests/
+.coverage
+.pytest_cache/
+.tox/
+coverage.xml
+*.cover
+.hypothesis/
+
+# IDE and editor files
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.project
+.pydevproject
+
+# OS files
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
+Thumbs.db
+
+# Documentation files (not needed in production)
+*.md
+README.md
+TODO.md
+CLAUDE.md
+requirements.md
+GOOGLE_CLOUD_DEPLOYMENT.md
+
+# Sample/test HTML files
+*.html
+Event.html
+EventBooking_*.html
+sample_booking.html
+
+# Output files (generated during runtime)
+*.xlsx
+*.csv
+*.parquet
+*.log
+scraper.log
+downloaded-logs-*.csv
+
+# Development credentials (never deploy local creds)
+*credentials.json
+.env
+.environment
+.environments
+
+# Lock file (using pip install in container)
+uv.lock
+
+# Temporary and cache files
+.tmp/
+tmp/
+.cache/
+*.tmp
+
+# Cloud Run specific exclusions
+.gcloudignore
+.dockerignore
+
+# Local development files
+run_local.py
+test_local.py
+dev_*.py
+
+*_cache/

@@ -7,6 +7,7 @@ differences between successive data extracts, following ETL best practices.
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import Enum
@@ -14,9 +15,11 @@ from pathlib import Path
 from typing import Any, Dict, List, Tuple
 
 import pandas as pd
-from loguru import logger
 
 from .models import Booking, Child, Event
+
+# Get logger for this module
+logger = logging.getLogger(__name__)
 
 
 class ChangeType(Enum):
@@ -400,9 +403,8 @@ class DataDiffTracker:
             
             # Try to parse datetime strings from Google Sheets (format: "16/06/2025 12:40:36")
             if '/' in stripped and ':' in stripped and len(stripped) >= 16:
+                from datetime import datetime as dt_class
                 try:
-                    # Parse common datetime formats from Google Sheets
-                    from datetime import datetime as dt_class
                     # Try DD/MM/YYYY HH:MM:SS format first
                     if stripped.count('/') == 2 and stripped.count(':') == 2:
                         parsed_dt = dt_class.strptime(stripped, '%d/%m/%Y %H:%M:%S')
@@ -417,8 +419,8 @@ class DataDiffTracker:
             
             # Try to parse date-only strings (format: "16/06/2025")
             if '/' in stripped and ':' not in stripped and len(stripped) >= 8:
+                from datetime import datetime as dt_class
                 try:
-                    from datetime import datetime as dt_class
                     # Try DD/MM/YYYY format first
                     if stripped.count('/') == 2:
                         parsed_dt = dt_class.strptime(stripped, '%d/%m/%Y')
