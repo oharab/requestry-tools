@@ -124,6 +124,56 @@ class DataDiffTracker:
         
         return changes
     
+    def compare_with_dataframe(self, current_events: List[Event], previous_data_records: List[Dict[str, Any]] | None) -> List[ChangeRecord]:
+        """
+        Compare current extract with previous data from Google Sheets records.
+        
+        This method is designed for cloud-first Google Sheets integration and avoids
+        the Excel file round-trip that can cause data fidelity issues.
+        
+        Args:
+            current_events: Current extract data
+            previous_data_records: Previous data as list of record dictionaries from Google Sheets
+            
+        Returns:
+            List of detected changes
+        """
+        logger.info("Starting Google Sheets diff comparison")
+        
+        if not previous_data_records:
+            logger.info("No previous Google Sheets data found - treating all records as new")
+            return self._create_insert_records(current_events)
+        
+        # Convert previous records to normalized format
+        previous_data = self._normalize_records_to_dict(previous_data_records)
+        current_data = self._normalize_current_data(current_events)
+        
+        logger.debug(f"Current data has {len(current_data)} records")
+        logger.debug(f"Previous data has {len(previous_data)} records")
+        
+        # Log sample record structures for debugging
+        if current_data:
+            sample_current_key = next(iter(current_data))
+            sample_current_record = current_data[sample_current_key]
+            logger.debug(f"Sample current record key: {sample_current_key}")
+            logger.debug(f"Sample current record fields: {list(sample_current_record.keys())}")
+            logger.debug(f"Sample current record: {dict(list(sample_current_record.items())[:5])}")  # First 5 fields
+        
+        if previous_data:
+            sample_previous_key = next(iter(previous_data))
+            sample_previous_record = previous_data[sample_previous_key]
+            logger.debug(f"Sample previous record key: {sample_previous_key}")
+            logger.debug(f"Sample previous record fields: {list(sample_previous_record.keys())}")
+            logger.debug(f"Sample previous record: {dict(list(sample_previous_record.items())[:5])}")  # First 5 fields
+        
+        # Perform comparison
+        changes = self._detect_changes(current_data, previous_data)
+        
+        logger.info(f"Detected {len(changes)} changes between extracts")
+        self._log_change_summary(changes)
+        
+        return changes
+    
     def _create_insert_records(self, events: List[Event]) -> List[ChangeRecord]:
         """Create INSERT records for all data (when no previous extract exists)."""
         changes = []
@@ -131,7 +181,7 @@ class DataDiffTracker:
         
         for event in events:
             for booking in event.bookings:
-                # Only add child-level INSERTs to match Excel export structure
+                # Only add child-level INSERTs to match Google Sheets export structure
                 for child in booking.children:
                     if child.name:
                         child_key = RecordKey(event.event_id, booking.booking_id, child.name)
@@ -141,7 +191,10 @@ class DataDiffTracker:
     
     def _load_previous_data(self, file_path: Path) -> Dict[RecordKey, Dict[str, Any]]:
         """
-        Load and normalize previous extract data.
+        Load and normalize previous extract data from file.
+        
+        Note: This method is kept for backward compatibility with tests but is deprecated.
+        For Google Sheets integration, use compare_with_dataframe() instead.
         
         Args:
             file_path: Path to previous Excel/CSV file
@@ -149,7 +202,7 @@ class DataDiffTracker:
         Returns:
             Normalized data keyed by RecordKey
         """
-        logger.debug(f"Loading previous data from {file_path}")
+        logger.debug(f"Loading previous data from {file_path} (legacy file-based comparison)")
         
         try:
             # Try to load as Excel first
@@ -184,7 +237,7 @@ class DataDiffTracker:
         """
         Normalize current extract data to standard format.
         
-        Only create child-level records to match Excel export structure.
+        Only create child-level records to match Google Sheets export structure.
         
         Args:
             events: Current event data
@@ -196,7 +249,7 @@ class DataDiffTracker:
         
         for event in events:
             for booking in event.bookings:
-                # Only create child-level records to match Excel export
+                # Only create child-level records to match Google Sheets export
                 for child in booking.children:
                     if child.name:
                         child_key = RecordKey(event.event_id, booking.booking_id, child.name)
@@ -235,6 +288,45 @@ class DataDiffTracker:
             
             records[key] = record
         
+        return records
+    
+    def _normalize_records_to_dict(self, records_list: List[Dict[str, Any]]) -> Dict[RecordKey, Dict[str, Any]]:
+        """
+        Convert Google Sheets records list to normalized record format.
+        
+        Args:
+            records_list: List of record dictionaries from Google Sheets
+            
+        Returns:
+            Normalized records keyed by RecordKey
+        """
+        records = {}
+        
+        for record_dict in records_list:
+            # Extract key components - use Google Sheets column names
+            event_id = int(record_dict.get('Event_ID', 0)) if record_dict.get('Event_ID') else 0
+            booking_id = int(record_dict.get('Booking_ID', 0)) if record_dict.get('Booking_ID') else 0
+            child_name = record_dict.get('Child_Name') if record_dict.get('Child_Name') else None
+            
+            # Skip records without proper IDs
+            if event_id == 0 or booking_id == 0:
+                logger.debug(f"Skipping record with invalid IDs: Event_ID={event_id}, Booking_ID={booking_id}")
+                continue
+            
+            key = RecordKey(event_id, booking_id, child_name)
+            
+            # Normalize the record values
+            normalized_record: Dict[str, Any] = {}
+            for col, value in record_dict.items():
+                # Handle empty strings and None values consistently
+                if value == '' or value is None:
+                    normalized_record[col] = None
+                else:
+                    normalized_record[col] = value
+            
+            records[key] = normalized_record
+        
+        logger.debug(f"Normalized {len(records_list)} Google Sheets records to {len(records)} keyed records")
         return records
     
     def _detect_changes(self, current: Dict[RecordKey, Dict[str, Any]], 
@@ -547,8 +639,8 @@ class DataDiffTracker:
         return phone_str
     
     def _booking_to_dict(self, event: Event, booking: Booking) -> Dict[str, Any]:
-        """Convert booking to normalized dictionary matching exact Excel export format."""
-        # Format phone as string to match Excel export formatting
+        """Convert booking to normalized dictionary matching exact Google Sheets export format."""
+        # Format phone as string to match Google Sheets export formatting
         phone_formatted = f"'{booking.phone}" if booking.phone else ""
         
         return {
@@ -570,16 +662,16 @@ class DataDiffTracker:
         }
     
     def _child_to_dict(self, event: Event, booking: Booking, child: Child) -> Dict[str, Any]:
-        """Convert child to normalized dictionary matching exact Excel export format."""
+        """Convert child to normalized dictionary matching exact Google Sheets export format."""
         record = self._booking_to_dict(event, booking)
         record.update({
             'Child_Name': child.name,
-            'Child_DoB': child.date_of_birth,  # Keep as date object to match Excel
+            'Child_DoB': child.date_of_birth,  # Keep as date object to match Google Sheets
             'Special_Requirements': child.special_requirements,
             'Check_In_Time': child.check_in_time,
         })
         
-        # Add attendee data fields with same formatting as Excel export
+        # Add attendee data fields with same formatting as Google Sheets export
         if child.attendee_data:
             for key, value in child.attendee_data.items():
                 # Format emergency contact details as string to prevent phone number conversion
@@ -607,7 +699,7 @@ class DataDiffTracker:
     
     def export_changes_to_dataframe(self, changes: List[ChangeRecord]) -> pd.DataFrame:
         """
-        Export changes to a pandas DataFrame for Excel/CSV export.
+        Export changes to a pandas DataFrame for Google Sheets export.
         
         Args:
             changes: List of change records

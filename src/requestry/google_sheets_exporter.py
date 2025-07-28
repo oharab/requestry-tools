@@ -193,32 +193,20 @@ def _perform_google_sheets_diff_tracking(
         # Initialize diff tracker
         diff_tracker = DataDiffTracker(enable_field_level_tracking=enable_field_level_tracking)
         
-        # Create a temporary DataFrame from previous data for comparison
-        import tempfile
-        from pathlib import Path
+        # Use direct Google Sheets data comparison (cloud-first approach)
+        # This avoids Excel file round-trip that can cause data fidelity issues
+        logger.info("Using direct Google Sheets data comparison (no temporary files)")
+        changes = diff_tracker.compare_with_dataframe(events, previous_data)
         
-        with tempfile.NamedTemporaryFile(suffix='.xlsx', delete=False) as temp_file:
-            temp_path = Path(temp_file.name)
-            
-            # Convert previous data to Excel format for comparison
-            previous_df = pd.DataFrame(previous_data)
-            previous_df.to_excel(temp_path, index=False)
-            
-            # Compare extracts
-            changes = diff_tracker.compare_extracts(events, temp_path)
-            
-            # Clean up temp file
-            temp_path.unlink()
-            
-            if not changes:
-                logger.info("No differences detected between current and previous Google Sheets data")
-                return None
-            
-            # Convert changes to DataFrame
-            changes_df = diff_tracker.export_changes_to_dataframe(changes)
-            logger.info(f"Detected {len(changes)} total changes")
-            
-            return changes_df
+        if not changes:
+            logger.info("No differences detected between current and previous Google Sheets data")
+            return None
+        
+        # Convert changes to DataFrame
+        changes_df = diff_tracker.export_changes_to_dataframe(changes)
+        logger.info(f"Detected {len(changes)} total changes")
+        
+        return changes_df
         
     except Exception as e:
         logger.error(f"Error during Google Sheets diff tracking: {e}")

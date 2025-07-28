@@ -39,7 +39,7 @@ The diff tracking module implements Change Data Capture (CDC) functionality:
 - **RecordKey**: Composite key for uniquely identifying records (event_id, booking_id, child_name)
 - **ChangeRecord**: Represents detected changes with field-level details
 - **ChangeType**: Enum for INSERT, UPDATE, DELETE operations
-- **Multi-sheet comparison**: Reads and compares all sheets from previous exports (Google Sheets and legacy Excel files)
+- **Direct Google Sheets comparison**: Compares Google Sheets data directly without file conversion
 - **Comprehensive phone normalization**: Handles UK, international (+44, 44), and various formats
 - **Value normalization**: Treats "None", "NA", "N/A" strings as equivalent to null values
 - **Historical preservation**: Maintains historical Changes sheet data between runs
@@ -616,7 +616,12 @@ The diff tracking system implements Change Data Capture (CDC) functionality to d
    - **No Changes Records**: Adds timestamped "NO_CHANGES" entries when no differences detected
    - **Append-only**: New changes are appended to existing historical data
 
-6. **Export Integration**: Automatically adds/updates "Changes" sheet in Google Sheets exports with:
+6. **Cloud-First Architecture**: Direct Google Sheets data comparison without temporary file conversion:
+   - **No Excel round-trip**: Compares Google Sheets data directly to avoid data fidelity issues
+   - **Native format handling**: Preserves Google Sheets data types and formatting during comparison
+   - **Eliminates false negatives**: Prevents "NO_CHANGES" when actual changes exist
+
+7. **Export Integration**: Automatically adds/updates "Changes" sheet in Google Sheets exports with:
    - Timestamp of each change
    - Change type (INSERT/UPDATE/DELETE/NO_CHANGES)
    - Record identification details
