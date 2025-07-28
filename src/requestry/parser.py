@@ -7,8 +7,8 @@ from typing import Any, Generator
 from bs4 import BeautifulSoup, Tag
 
 from .datetime_parser import DateTimeParser
-from .domain import EventId, BookingId
-from .exceptions import EventParsingError, BookingParsingError, ChildParsingError
+from .domain import EventId
+from .exceptions import EventParsingError
 from .models import Booking, Child, Event
 from .parser_config import DEFAULT_PARSER_CONFIG
 
