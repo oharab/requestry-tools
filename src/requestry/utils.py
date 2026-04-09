@@ -4,20 +4,29 @@ import logging
 import sys
 from typing import Any
 
+# Import emulator support
+from .emulators import is_emulator_mode, configure_emulator_logging
+
 
 
 
 def configure_logger(log_level: str = "INFO") -> None:
     """
-    Configures the logger for the Cloud Run native application.
+    Configures the logger for the Cloud Run native application or emulator mode.
     
-    Uses Google Cloud Logging for proper integration with Cloud Run.
+    Uses Google Cloud Logging for Cloud Run or local file logging for emulator mode.
 
     Args:
         log_level (str, optional): The logging level to set. Defaults to INFO.
     """
     # Convert string log level to logging constant
     numeric_level = getattr(logging, log_level.upper(), logging.INFO)
+
+    # Check if running in emulator mode
+    if is_emulator_mode():
+        configure_emulator_logging()
+        logging.info("Configured emulator logging for offline development")
+        return
 
     # Cloud Run native: Use Google Cloud Logging
     try:

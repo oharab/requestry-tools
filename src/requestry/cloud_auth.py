@@ -14,6 +14,9 @@ from google.auth import default
 from google.auth.exceptions import DefaultCredentialsError
 from google.oauth2 import service_account
 
+# Import emulator support
+from .emulators import is_emulator_mode, get_emulator_credentials
+
 # Get logger for this module
 logger = logging.getLogger(__name__)
 
@@ -30,11 +33,12 @@ def get_google_credentials(
 ) -> tuple[Credentials, str]:
     """
     Get Google credentials for Cloud Run environment with user impersonation support.
-    This is a cloud-first application that only works in Google Cloud Run.
+    This is a cloud-first application that works in Google Cloud Run or emulator mode.
     
     Args:
         user_impersonate: Email of user to impersonate (required for proper operation).
         scopes: OAuth scopes to request.
+        credentials_path: Path to service account JSON file.
     
     Returns:
         Tuple of (credentials, service_account_email)
@@ -46,6 +50,11 @@ def get_google_credentials(
     logger.info("=== Starting Google Cloud authentication process ===")
     logger.info(f"User impersonation requested: {user_impersonate}")
     logger.info(f"Requested scopes: {scopes}")
+
+    # Check if running in emulator mode
+    if is_emulator_mode():
+        logger.info("Emulator mode detected - using mock credentials")
+        return get_emulator_credentials()
 
     # Cloud-first application - always assumes Cloud Run environment
     logger.info("Running in Cloud Run environment - using service account authentication")
