@@ -290,6 +290,284 @@ In Cloud Run, logs automatically appear in:
 - `--disable-field-level-tracking`: Only track record-level changes (not field-level)
 
 
+## Google Cloud Emulator Support for Offline Development
+
+Although Requestry is designed as a cloud-first application, it includes comprehensive Google Cloud emulator support for offline development and debugging. This enables developers to test and debug the application without requiring internet connectivity or actual Google Cloud credentials.
+
+### Emulator Features
+
+#### Supported Services
+- **Google Cloud Logging**: Local file-based logging with rotation
+- **Google Sheets API**: Mock spreadsheet service with local JSON storage
+- **Google Drive API**: Mock drive service for folder and file operations
+- **Authentication**: Mock credentials that bypass real Google authentication
+
+#### Automatic Detection
+The application automatically detects emulator mode through several methods:
+- Environment variable `USE_CLOUD_EMULATORS=true`
+- Environment variable `REQUESTRY_EMULATOR_MODE=true`
+- Presence of Google Cloud emulator environment variables (e.g., `DATASTORE_EMULATOR_HOST`)
+
+### Quick Setup
+
+#### Method 1: Using the Convenience Script (Recommended)
+```bash
+# Start emulators and run Requestry in one command
+./scripts/run_with_emulators.sh --url https://example.com --username test --password test --log-level DEBUG
+```
+
+#### Method 2: Manual Setup
+```bash
+# 1. Set up emulator environment
+source .env.emulator
+
+# 2. Start emulators
+python scripts/start_emulators.py --monitor
+
+# 3. In another terminal, run Requestry
+uv run requestry --url https://example.com --username test --password test --log-level DEBUG
+```
+
+#### Method 3: Environment Variables Only
+```bash
+# Set emulator mode
+export USE_CLOUD_EMULATORS=true
+export GOOGLE_CLOUD_PROJECT=emulator-project
+
+# Run Requestry - it will automatically use mock services
+uv run requestry --url https://example.com --username test --password test
+```
+
+### Detailed Setup Instructions
+
+#### Prerequisites
+- **Google Cloud SDK** installed and configured
+- **Python 3.9+** with the project dependencies
+- **Internet connection** (only for initial gcloud setup)
+
+#### Step 1: Install Google Cloud SDK
+```bash
+# Install gcloud CLI if not already installed
+# https://cloud.google.com/sdk/docs/install
+
+# Verify installation
+gcloud --version
+```
+
+#### Step 2: Configure Emulator Environment
+```bash
+# Copy the emulator environment template
+cp .env.emulator .env.emulator.local
+
+# Edit with your test configuration (optional)
+nano .env.emulator.local
+
+# Load the environment
+source .env.emulator.local
+```
+
+#### Step 3: Start Emulators
+```bash
+# Start all supported emulators
+python scripts/start_emulators.py
+
+# Or start specific emulators only
+python scripts/start_emulators.py --datastore-only
+python scripts/start_emulators.py --firestore-only
+python scripts/start_emulators.py --pubsub-only
+
+# Monitor emulators (keeps them running)
+python scripts/start_emulators.py --monitor
+
+# Stop all emulators
+python scripts/start_emulators.py --stop
+```
+
+#### Step 4: Run Requestry
+```bash
+# Run with emulator mode enabled
+uv run requestry \
+    --url https://requestryadmin.barnsley.gov.uk/ \
+    --username test_user \
+    --password test_password \
+    --log-level DEBUG
+```
+
+### Emulator Configuration
+
+#### Environment Variables
+The emulator system uses these environment variables for configuration:
+
+**Emulator Control:**
+- `USE_CLOUD_EMULATORS=true` - Enable emulator mode
+- `REQUESTRY_EMULATOR_MODE=true` - Alternative emulator mode flag
+- `GOOGLE_CLOUD_PROJECT=emulator-project` - Mock project ID
+
+**Service Endpoints:**
+- `DATASTORE_EMULATOR_HOST=localhost:8081` - Datastore emulator endpoint
+- `FIRESTORE_EMULATOR_HOST=localhost:8080` - Firestore emulator endpoint
+- `PUBSUB_EMULATOR_HOST=localhost:8085` - Pub/Sub emulator endpoint
+
+**Mock Configuration:**
+- `GOOGLE_APPLICATION_CREDENTIALS=""` - Clears real credentials
+- `GOOGLE_DRIVE_FOLDER_ID=mock-folder-id` - Mock Drive folder
+- `GOOGLE_USER_IMPERSONATE=test-user@example.com` - Mock user email
+
+#### Data Storage
+When running in emulator mode, all data is stored locally:
+
+**Mock Spreadsheets:**
+- Location: `./emulator_data/sheets/`
+- Format: JSON files with spreadsheet metadata and data
+- Files: `mock_spreadsheet_id.json` (metadata), `mock_spreadsheet_id_Sheet_Name.json` (data)
+
+**Logs:**
+- Location: `./emulator_data/logs/`
+- File: `requestry_emulator.log` (with rotation)
+- Format: Timestamp, module, level, function:line, message
+
+**Emulator Data:**
+- Location: `./emulator_data/datastore/`, `./emulator_data/pubsub/`
+- Process IDs: `./emulator_data/emulator_pids.txt`
+
+### Mock Services Behavior
+
+#### Google Sheets Service
+In emulator mode, the Google Sheets service:
+- Creates local JSON files instead of real spreadsheets
+- Maintains spreadsheet structure and worksheet organization
+- Supports all standard operations: create, update, read, delete
+- Preserves data between runs for diff tracking testing
+- Logs all operations for debugging
+
+#### Google Drive Service
+The mock Drive service:
+- Simulates folder and file operations
+- Returns mock file IDs and URLs
+- Supports shared drive operations
+- No actual files are created or moved
+
+#### Authentication
+Mock authentication:
+- Bypasses all Google OAuth flows
+- Returns fake credentials that pass validation
+- Uses mock service account email: `emulator@mock-project.iam.gserviceaccount.com`
+- No network calls to Google's authentication servers
+
+### Development Workflows
+
+#### Testing Data Export
+```bash
+# Run scraper with mock data and verify JSON output
+source .env.emulator
+uv run requestry --url https://example.com --username test --password test
+
+# Check generated mock spreadsheets
+ls -la emulator_data/sheets/
+cat emulator_data/sheets/mock_requestry_data_0.json
+```
+
+#### Testing Diff Tracking
+```bash
+# First run - creates baseline data
+uv run requestry --url https://example.com --username test --password test
+
+# Modify mock data or create different test scenario
+# Second run - should detect changes
+uv run requestry --url https://example.com --username test --password test
+
+# Check changes data
+cat emulator_data/sheets/mock_requestry_data_0_Changes.json
+```
+
+#### Debug Logging
+```bash
+# Enable debug logging for detailed emulator information
+export LOG_LEVEL=DEBUG
+uv run requestry --log-level DEBUG [other args]
+
+# View emulator logs
+tail -f emulator_data/logs/requestry_emulator.log
+```
+
+### Integration with Real Services
+
+The emulator system is designed to seamlessly switch between emulator and production modes:
+
+**Development Flow:**
+1. **Local Development**: Use emulators for coding and initial testing
+2. **Staging**: Test with real Google Cloud services in a development project
+3. **Production**: Deploy to Cloud Run with production credentials
+
+**Environment Detection:**
+- The application automatically detects the environment
+- No code changes required when switching between modes
+- Same configuration options work in both environments
+
+### Troubleshooting Emulators
+
+#### Common Issues
+
+**Emulators Won't Start:**
+```bash
+# Check if gcloud is installed
+gcloud --version
+
+# Check if ports are already in use
+netstat -tulpn | grep :8080
+netstat -tulpn | grep :8081
+
+# Start with alternative ports
+python scripts/start_emulators.py --datastore-only  # Will find available port
+```
+
+**Authentication Errors:**
+```bash
+# Ensure emulator mode is enabled
+echo $USE_CLOUD_EMULATORS
+echo $GOOGLE_APPLICATION_CREDENTIALS  # Should be empty in emulator mode
+
+# Reset emulator environment
+unset GOOGLE_APPLICATION_CREDENTIALS
+export USE_CLOUD_EMULATORS=true
+```
+
+**Data Not Persisting:**
+```bash
+# Check emulator data directory
+ls -la emulator_data/
+ls -la emulator_data/sheets/
+
+# Verify permissions
+chmod -R 755 emulator_data/
+```
+
+**Port Conflicts:**
+```bash
+# Check what's using the ports
+sudo lsof -i :8080
+sudo lsof -i :8081
+
+# Stop conflicting services or use different ports
+python scripts/start_emulators.py --stop
+```
+
+#### Debug Tips
+- Use `--log-level DEBUG` for detailed emulator information
+- Check `emulator_data/logs/requestry_emulator.log` for emulator-specific logs
+- Verify environment variables with `env | grep EMULATOR`
+- Test emulator connectivity with `curl localhost:8080` (for Firestore)
+
+### Benefits of Emulator Mode
+
+1. **Offline Development**: Work without internet connectivity
+2. **Fast Iteration**: No network latency or API quotas
+3. **Safe Testing**: No risk of affecting production data
+4. **Cost Savings**: No charges for API calls during development
+5. **Debugging**: Full control over mock data and responses
+6. **CI/CD Integration**: Run tests in automated environments without credentials
+
+
 ## Google Sheets Integration
 
 ### Setup Requirements
